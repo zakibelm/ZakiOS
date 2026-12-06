@@ -8,3 +8,5 @@ catalog.bak/
 *.lock
 *.tmp-*/
 *.prev/
+.env
+*.env

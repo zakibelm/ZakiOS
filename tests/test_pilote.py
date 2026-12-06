@@ -140,6 +140,19 @@ class Pilote(unittest.TestCase):
         self.assertEqual(self.req("GET", "/api/etat", headers={"Authorization": "Bearer " + TOKEN})[0], 200)
         self.assertEqual(self.req("GET", "/api/etat", headers={"Authorization": "Bearer faux"})[0], 401)
 
+    def test_etat_expose_les_interrupteurs_coupes_par_defaut(self):
+        from unittest import mock
+        absent = os.path.join(self.data, "absent.env")
+        with mock.patch.dict(os.environ, {"ZAKIOS_ENV_FILE": absent}):
+            os.environ.pop("ZAKIOS_ENVOIS", None)
+            os.environ.pop("ZAKIOS_PLANIFIE", None)
+            st, body, _ = self.req("GET", "/api/etat", headers={"Authorization": "Bearer " + TOKEN})
+            self.assertEqual(st, 200)
+            self.assertEqual(body["interrupteurs"], {"ZAKIOS_ENVOIS": False, "ZAKIOS_PLANIFIE": False})
+            os.environ["ZAKIOS_PLANIFIE"] = "on"
+            st, body, _ = self.req("GET", "/api/etat", headers={"Authorization": "Bearer " + TOKEN})
+            self.assertEqual(body["interrupteurs"], {"ZAKIOS_ENVOIS": False, "ZAKIOS_PLANIFIE": True})
+
     def test_limitation_des_essais_de_connexion(self):
         codes = [self.req("POST", "/api/connexion", {"jeton": "x%d" % i}, auth=False)[0] for i in range(7)]
         self.assertEqual(codes[:5], [401] * 5)

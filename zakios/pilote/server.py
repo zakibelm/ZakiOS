@@ -14,6 +14,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+from .. import interrupteurs
 from .config import Config
 from .missions import Busy, Conflict, Invalid, Manager, NotFound
 
@@ -169,6 +170,7 @@ def make_handler(pilot):
                     return self._err(401, "accès non autorisé")
                 if path == "/api/etat":
                     return self._json(200, {"mode": pilot.manager.mode, "limites": pilot.manager.limites(),
+                                            "interrupteurs": interrupteurs.etat(),
                                             "exemple": {"src/pay.py": __import__("zakios.pilote.missions", fromlist=["x"]).SAMPLE_PAY}})
                 if path == "/api/missions":
                     return self._json(200, {"missions": pilot.manager.lister()})
