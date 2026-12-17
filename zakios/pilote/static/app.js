@@ -97,21 +97,56 @@ function connexion(main) {
 }
 
 // ---- vue d'ensemble --------------------------------------------------------------------------------------------------
+function tempsRelatif(iso) {
+  if (!iso) return "";
+  const diff = Math.round((Date.now() - new Date(iso)) / 1000);
+  if (diff < 60) return "il y a quelques secondes";
+  if (diff < 3600) return "il y a " + Math.round(diff / 60) + " min";
+  if (diff < 86400) return "il y a " + Math.round(diff / 3600) + " h";
+  return "il y a " + Math.round(diff / 86400) + " j";
+}
 async function dashboard(root, etat) {
   const l = await api("/api/missions"); const ms = (l.data && l.data.missions) || [];
   const n = (k) => ms.filter((m) => m.etat_final === k).length;
-  root.append(...intro("Votre poste de pilotage", "Une méthode claire. Des missions qui avancent.", "Lancez une mission, suivez les agents, relisez le plan et ses revues, puis enregistrez seulement après confirmation."),
-    modeNotice(),
-    h("section", {class: "hero reveal", "aria-label": "Méthode PDCA"}, h("div", {class: "hero-copy"}, h("h2", {}, "Du besoin au résultat, preuve après preuve."), h("p", {}, "Un plan est écrit, relu indépendamment, corrigé au plus deux fois, puis livré — ou arrêté s'il faut une décision de votre part."),
-      h("a", {class: "btn primary", href: "#/mission"}, "Lancer une mission ", h("span", {"aria-hidden": "true"}, "↗"))),
-      h("div", {class: "ring-wrap", "aria-hidden": "true"}, h("div", {class: "ring"}, h("b", {}, "Planifier"), h("b", {}, "Exécuter"), h("b", {}, "Vérifier"), h("b", {}, "Agir"), h("div", {class: "ring-core"}, "PDCA")))),
-    h("h2", {class: "reveal"}, "Missions de ce pilote"),
-    h("div", {class: "grid c4 reveal"}, stat(ms.length, "missions au total"), stat(n("accepte"), "acceptées"), stat(n("clarification_requise"), "clarifications requises"), stat(n("plafond_atteint") + n("erreur_technique"), "plafonds ou erreurs techniques")),
-    h("p", {class: "note reveal"}, "Ces nombres décrivent uniquement les missions lancées sur ce pilote, pas les campagnes de preuve (voir « Preuves par campagne », séparées)."),
-    h("section", {class: "panel reveal"}, h("h2", {}, "Dernières missions"),
-      ms.length ? h("ul", {class: "mlist"}, ms.slice(0, 8).map((m) => h("li", {}, h("a", {href: "#/mission/" + m.id}, m.id), m.etat_final ? ibadge(m.etat_final) : h("span", {class: "v neutre"}, m.statut), m.livre ? h("span", {class: "v accepte"}, h("i", {"aria-hidden": "true"}, "✔"), "enregistré") : null, h("span", {class: "note"}, m.demande))))
-        : h("p", {class: "note"}, "Aucune mission pour l'instant.")));
+  const enCours = ms.filter((m) => m.statut === "en_cours");
+  const needsAction = ms.filter((m) => m.etat_final === "clarification_requise");
+  root.append(...intro("Votre poste de pilotage", "Centre de commandement.", "Lancez une mission, suivez les agents, confirmez seulement après relecture."), modeNotice());
+
+  if (enCours.length) {
+    root.append(h("section", {class: "panel reveal", style: "border-left:4px solid var(--ok)", "aria-label": "Missions actives"},
+      h("div", {class: "row between"}, h("h2", {style: "margin:0"}, h("span", {class: "blink", "aria-hidden": "true", style: "color:var(--ok);margin-right:6px"}, "◉"), enCours.length + " mission" + (enCours.length > 1 ? "s" : "") + " en cours"), h("span", {class: "note"}, "Actualisation dans 10 s")),
+      h("ul", {class: "mlist mlist-2l"}, enCours.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), h("span", {class: "v neutre"}, "EN COURS"), h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
+    timer = setTimeout(route, 10000);
+  }
+
+  root.append(
+    h("h2", {class: "reveal"}, "Missions"),
+    h("div", {class: "grid c4 reveal"}, stat(ms.length, "au total"), stat(enCours.length, "en cours"), stat(n("accepte"), "acceptées"), stat(n("clarification_requise"), "clarifications en attente")),
+    h("p", {class: "note reveal"}, "Ces nombres décrivent uniquement les missions lancées sur ce pilote.")
+  );
+
+  if (needsAction.length) {
+    root.append(h("section", {class: "panel reveal", style: "border-left:4px solid var(--info)", "aria-label": "Actions requises"},
+      h("h2", {style: "margin:0 0 6px"}, "⚠ Décisions en attente (" + needsAction.length + ")"),
+      h("p", {class: "note", style: "margin:0 0 10px"}, "Ces missions attendent votre décision pour progresser."),
+      h("ul", {class: "mlist mlist-2l"}, needsAction.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), ibadge("clarification_requise"), h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
+  }
+
+  root.append(h("section", {class: "panel reveal"},
+    h("div", {class: "row between", style: "margin-bottom:10px"}, h("h2", {style: "margin:0"}, "Dernières missions"), h("a", {class: "btn", href: "#/mission"}, "Nouvelle mission ", h("span", {"aria-hidden": "true"}, "↗"))),
+    ms.length ? h("ul", {class: "mlist mlist-2l"}, ms.slice(0, 12).map((m) => h("li", {},
+        h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id),
+          m.etat_final ? ibadge(m.etat_final) : h("span", {class: "v neutre"}, m.statut === "en_cours" ? "EN COURS" : m.statut),
+          m.livre ? h("span", {class: "v accepte"}, h("i", {"aria-hidden": "true"}, "✔"), "enregistré") : null,
+          h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))),
+        hokn(m.demande))))
+      : h("p", {class: "note"}, "Aucune mission pour l'instant.")));
+
+  root.append(h("section", {class: "hero reveal", "aria-label": "Méthode PDCA"},
+    h("div", {class: "hero-copy"}, h("h2", {}, "Du besoin au résultat, preuve après preuve."), h("p", {}, "Un plan est écrit, relu indépendamment, corrigé au plus deux fois, puis livré — ou arrêté s'il faut une décision de votre part.")),
+    h("div", {class: "ring-wrap", "aria-hidden": "true"}, h("div", {class: "ring"}, h("b", {}, "Planifier"), h("b", {}, "Exécuter"), h("b", {}, "Vérifier"), h("b", {}, "Agir"), h("div", {class: "ring-core"}, "PDCA")))));
 }
+const hokn = (t) => t ? h("p", {class: "note", style: "margin:4px 0 0"}, t) : null;
 const stat = (v, t) => h("div", {class: "stat"}, h("strong", {}, String(v)), h("span", {}, t));
 
 // ---- atelier : formulaire + suivi ------------------------------------------------------------------------------------

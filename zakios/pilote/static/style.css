@@ -72,6 +72,9 @@ dialog{max-width:min(860px,94vw);width:100%;border:1px solid var(--line);border-
  .grid.c4{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.ring-wrap{display:none}
 }
 @media (max-width:560px){.grid.c4,.grid.c2{grid-template-columns:1fr}.brand-text small{display:none}.banner{flex-direction:column}table{display:block;overflow-x:auto}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.blink{display:inline-block;animation:blink 1.4s ease-in-out infinite}
+.mlist-2l li{flex-direction:column;align-items:flex-start}.mlist-2l li>.row{width:100%}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.sidebar,.skip{display:none}.main-shell{margin:0;width:100%}}
 .scroll{overflow-x:auto}
