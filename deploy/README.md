@@ -11,8 +11,15 @@ docker volume create zakios-data
 docker volume create zakios-claude
 
 # 2. Renseigner les secrets
+# Mode jeton seul (legacy) : jeton >= 16 caractères
 sudo mkdir -p /etc/zakios
 echo "ZAKIOS_PILOT_TOKEN=<jeton >=16 chars>" | sudo tee /etc/zakios/pilote.env
+
+# Mode login/mdp (recommandé) : identifiant + mot de passe >= 8 caractères
+sudo bash -c 'cat >> /etc/zakios/pilote.env <<EOF
+ZAKIOS_PILOT_USERNAME=<identifiant>
+ZAKIOS_PILOT_TOKEN=<mot de passe >=8 chars>
+EOF'
 
 # 3. Construire et lancer
 PINNED_COMMIT=$(python3 -c "import json;print(next(s['commit'] for s in json.load(open('sources.json'))['sources'] if s['repo']=='zakibelm/ZakiOS'))") \
