@@ -37,6 +37,12 @@ class Pilot:
     def check_token(self, candidate):
         return isinstance(candidate, str) and hmac.compare_digest(candidate.encode(), self.cfg.token.encode())
 
+    def check_credentials(self, username, token):
+        if not self.cfg.username:
+            return self.check_token(token)
+        return (isinstance(username, str) and hmac.compare_digest(username.encode(), self.cfg.username.encode()) and
+                isinstance(token, str) and hmac.compare_digest(token.encode(), self.cfg.token.encode()))
+
     def new_session(self):
         sid = secrets.token_urlsafe(32)
         with self.lock:
@@ -164,7 +170,8 @@ def make_handler(pilot):
                 if path in ("/app.js", "/style.css", "/gsap.min.js"):
                     return self._static(path[1:])
                 if path == "/api/sante":
-                    return self._json(200, {"ok": True, "mode": pilot.manager.mode, "connecte": self._authed()})
+                    return self._json(200, {"ok": True, "mode": pilot.manager.mode, "connecte": self._authed(),
+                                            "login_mode": "credentials" if cfg.username else "token"})
                 if not self._authed():
                     return self._err(401, "accès non autorisé")
                 if path == "/api/etat":
@@ -240,9 +247,9 @@ def make_handler(pilot):
                     if pilot.too_many_failures(ip):
                         return self._err(429, "trop d'essais ; réessayez plus tard")
                     body = self._body()
-                    if not pilot.check_token(body.get("jeton")):
+                    if not pilot.check_credentials(body.get("identifiant"), body.get("jeton")):
                         pilot.note_failure(ip)
-                        return self._err(401, "jeton invalide")
+                        return self._err(401, "identifiants invalides")
                     sid = pilot.new_session()
                     flags = "HttpOnly; SameSite=Strict; Path=/; Max-Age=%d%s" % (cfg.session_ttl, "; Secure" if cfg.secure_cookie else "")
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=%s; %s" % (sid, flags))])

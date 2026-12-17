@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 class Config:
     data_dir: str
     sources_root: str
-    token: str = ""                    # ZAKIOS_PILOT_TOKEN : secret d'accès (>= 16 caractères) ; jamais journalisé
+    token: str = ""                    # ZAKIOS_PILOT_TOKEN : mot de passe (>= 8 car. avec identifiant, >= 16 sans) ; jamais journalisé
+    username: str = ""                 # ZAKIOS_PILOT_USERNAME : identifiant ; si défini, active le formulaire login/mdp
     simulation: bool = False           # rôles simulés : aucun appel à un modèle (affiché comme tel dans l'interface)
     model: str = "sonnet"
     claude_bin: str = "claude"
@@ -34,6 +35,7 @@ class Config:
         cfg = Config(data_dir=over.pop("data_dir", env.get("ZAKIOS_PILOT_DATA", "./pilote-data")),
                      sources_root=over.pop("sources_root", env.get("ZAKIOS_SOURCES_ROOT", "/home/claude")),
                      token=env.get("ZAKIOS_PILOT_TOKEN", ""),
+                     username=env.get("ZAKIOS_PILOT_USERNAME", ""),
                      simulation=env.get("ZAKIOS_PILOT_SIMULATION", "") == "1",
                      model=env.get("ZAKIOS_PILOT_MODEL", "sonnet"),
                      claude_bin=env.get("ZAKIOS_CLAUDE_BIN", "claude"),
@@ -46,5 +48,6 @@ class Config:
         return cfg
 
     def validate(self):
-        if len(self.token) < 16:
-            raise SystemExit("ZAKIOS_PILOT_TOKEN absent ou trop court (>= 16 caractères) : le pilote refuse de démarrer sans accès protégé")
+        min_len = 8 if self.username else 16
+        if len(self.token) < min_len:
+            raise SystemExit("ZAKIOS_PILOT_TOKEN absent ou trop court (>= %d caractères) : le pilote refuse de démarrer sans accès protégé" % min_len)

@@ -56,14 +56,23 @@ async function route() {
   if (s.data) modeBadge({mode: s.data.mode});
   $("#logout").hidden = !(s.data && s.data.connecte);
   if (!(s.data && s.data.connecte)) {
+    const loginMode = s.data && s.data.login_mode;
     const saved = (() => { try { return localStorage.getItem("zakios_jeton"); } catch (_) { return null; } })();
     if (saved) {
-      const r = await post("/api/connexion", {jeton: saved});
-      if (my !== ROUTE_ID) return;
-      if (r.ok) { route(); return; }
+      let body = null;
+      if (loginMode === "credentials") {
+        try { body = JSON.parse(saved); } catch (_) {}
+      } else {
+        body = {jeton: saved};
+      }
+      if (body) {
+        const r = await post("/api/connexion", body);
+        if (my !== ROUTE_ID) return;
+        if (r.ok) { route(); return; }
+      }
       try { localStorage.removeItem("zakios_jeton"); } catch (_) {}
     }
-    return connexion(main);
+    return connexion(main, loginMode);
   }
   const e = await api("/api/etat");
   if (!e.ok) return connexion(main);
@@ -92,24 +101,34 @@ function modeNotice() {
 }
 
 // ---- connexion -------------------------------------------------------------------------------------------------------
-function connexion(main) {
+function connexion(main, loginMode) {
+  const credMode = loginMode === "credentials";
   const err = h("p", {class: "err", role: "alert"});
   const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true});
+  const inpUser = credMode ? h("input", {id: "identifiant", type: "text", autocomplete: "username", required: true}) : null;
   const cbSouvenir = h("input", {type: "checkbox", id: "souvenir"});
-  main.replaceChildren(h("div", {class: "panel"}, h("h1", {}, "Accès au pilote"), h("p", {class: "lead"}, "Ce pilote est privé : saisissez le jeton d'accès."),
+  const fields = credMode
+    ? [h("label", {for: "identifiant"}, "Identifiant"), inpUser, h("label", {for: "jeton"}, "Mot de passe"), inp]
+    : [h("label", {for: "jeton"}, "Jeton d'accès"), inp];
+  main.replaceChildren(h("div", {class: "panel"}, h("h1", {}, "Accès au pilote"),
+    h("p", {class: "lead"}, credMode ? "Ce pilote est privé : saisissez vos identifiants." : "Ce pilote est privé : saisissez le jeton d'accès."),
     h("form", {id: "form-connexion", on: {submit: async (ev) => {
       ev.preventDefault();
       const jeton = inp.value; inp.value = "";
-      const r = await post("/api/connexion", {jeton});
+      const identifiant = credMode ? inpUser.value : undefined;
+      const body = credMode ? {identifiant, jeton} : {jeton};
+      const r = await post("/api/connexion", body);
       if (r.ok) {
-        if (cbSouvenir.checked) try { localStorage.setItem("zakios_jeton", jeton); } catch (_) {}
+        if (cbSouvenir.checked) {
+          try { localStorage.setItem("zakios_jeton", credMode ? JSON.stringify({identifiant, jeton}) : jeton); } catch (_) {}
+        }
         route();
       } else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
-    }}}, h("label", {for: "jeton"}, "Jeton d'accès"), inp,
+    }}}, ...fields,
     h("label", {class: "check", for: "souvenir", style: "margin:10px 0 0;font-weight:400;font-size:15px"}, cbSouvenir, "Se souvenir sur cet appareil"),
     h("p", {style: "margin-top:12px"}, h("button", {type: "submit"}, "Entrer")), err)));
   api("/api/sante").then((s) => { if (s.data) modeBadge(s.data); });
-  inp.focus();
+  (inpUser || inp).focus();
 }
 
 // ---- vue d'ensemble --------------------------------------------------------------------------------------------------
