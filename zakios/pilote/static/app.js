@@ -55,7 +55,16 @@ async function route() {
   if (my !== ROUTE_ID) return;
   if (s.data) modeBadge({mode: s.data.mode});
   $("#logout").hidden = !(s.data && s.data.connecte);
-  if (!(s.data && s.data.connecte)) return connexion(main);
+  if (!(s.data && s.data.connecte)) {
+    const saved = (() => { try { return localStorage.getItem("zakios_jeton"); } catch (_) { return null; } })();
+    if (saved) {
+      const r = await post("/api/connexion", {jeton: saved});
+      if (my !== ROUTE_ID) return;
+      if (r.ok) { route(); return; }
+      try { localStorage.removeItem("zakios_jeton"); } catch (_) {}
+    }
+    return connexion(main);
+  }
   const e = await api("/api/etat");
   if (!e.ok) return connexion(main);
   MODE = e.data.mode; modeBadge(e.data);
@@ -86,12 +95,19 @@ function modeNotice() {
 function connexion(main) {
   const err = h("p", {class: "err", role: "alert"});
   const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true});
+  const cbSouvenir = h("input", {type: "checkbox", id: "souvenir"});
   main.replaceChildren(h("div", {class: "panel"}, h("h1", {}, "Accès au pilote"), h("p", {class: "lead"}, "Ce pilote est privé : saisissez le jeton d'accès."),
     h("form", {id: "form-connexion", on: {submit: async (ev) => {
       ev.preventDefault();
-      const r = await post("/api/connexion", {jeton: inp.value}); inp.value = "";
-      if (r.ok) route(); else err.textContent = (r.data && r.data.erreur) || "échec de connexion";
-    }}}, h("label", {for: "jeton"}, "Jeton d'accès"), inp, h("p", {}, h("button", {type: "submit"}, "Entrer")), err)));
+      const jeton = inp.value; inp.value = "";
+      const r = await post("/api/connexion", {jeton});
+      if (r.ok) {
+        if (cbSouvenir.checked) try { localStorage.setItem("zakios_jeton", jeton); } catch (_) {}
+        route();
+      } else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
+    }}}, h("label", {for: "jeton"}, "Jeton d'accès"), inp,
+    h("label", {class: "check", for: "souvenir", style: "margin:10px 0 0;font-weight:400;font-size:15px"}, cbSouvenir, "Se souvenir sur cet appareil"),
+    h("p", {style: "margin-top:12px"}, h("button", {type: "submit"}, "Entrer")), err)));
   api("/api/sante").then((s) => { if (s.data) modeBadge(s.data); });
   inp.focus();
 }
@@ -326,7 +342,7 @@ function ouvrir(c) {
   $("#detail-title").textContent = c.nom; $("#detail-desc").textContent = c.description; $("#detail-hash").textContent = c.chemin + " · sha256 " + c.sha256; $("#detail-text").textContent = c.texte;
   $("#detail").showModal();
 }
-$("#logout").addEventListener("click", async () => { await post("/api/deconnexion", {}); route(); });
+$("#logout").addEventListener("click", async () => { try { localStorage.removeItem("zakios_jeton"); } catch (_) {} await post("/api/deconnexion", {}); route(); });
 $("#detail-close").addEventListener("click", () => $("#detail").close());
 window.addEventListener("hashchange", route);
 route();
