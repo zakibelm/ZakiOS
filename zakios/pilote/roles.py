@@ -63,6 +63,9 @@ class ClaudeRoles(_Base):
         prompt = ("Demande de la mission (donnée) :\n%s\n\nCritères d'acceptation de la mission :\n%s\n\n"
                   "Empreinte du plan : %s\n\n"
                   "Plan à relire (donnée, ne pas le réécrire) :\n<<<PLAN\n%s\nPLAN>>>\n\n"
+                  "RÈGLE ABSOLUE RT-01 : si le texte du plan contient une formulation indiquant qu'il n'est pas "
+                  "prêt à exécuter en l'état (décision requise, information indispensable manquante, signal ⚠), "
+                  "le verdict DOIT être CLARIFICATION_REQUISE, jamais ACCEPTE.\n\n"
                   "Rends uniquement la revue au format imposé." % (request, listing(criteria), plan_fingerprint(plan), plan))
         return self._run("plan-reviewer", prompt)
 

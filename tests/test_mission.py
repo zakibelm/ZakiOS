@@ -101,6 +101,23 @@ class ParseReview(unittest.TestCase):
             with self.assertRaises(TechnicalError, msg=label):
                 parse_review(text)
 
+    def test_rt01_accepte_on_not_ready_plan_raises(self):
+        """RT-01 : ACCEPTE interdit si le plan contient le signal de non-exécutabilité."""
+        not_ready_plan = mission._PLAN_NOT_READY + " — décision requise\n# Plan\n"
+        with self.assertRaises(TechnicalError) as ctx:
+            _parse_review(concrete(ACCEPT), plan_text=not_ready_plan)
+        self.assertIn("RT-01", str(ctx.exception))
+
+    def test_rt01_clarification_on_not_ready_plan_is_allowed(self):
+        """RT-01 : CLARIFICATION_REQUISE est toujours accepté, même avec le signal dans le plan."""
+        clarif_finding = (
+            "- [clarification] critères : C1 · blocage : décision requise · question : quelle approche ?"
+        )
+        clarif_review = review_text("CLARIFICATION_REQUISE", clarif_finding)
+        not_ready_plan = mission._PLAN_NOT_READY + " — décision requise\n# Plan\n"
+        verdict, _ = _parse_review(concrete(clarif_review), plan_text=not_ready_plan)
+        self.assertEqual(verdict, "CLARIFICATION_REQUISE")
+
 
 class MissionTests(unittest.TestCase):
     def test_accepted_first_time_is_delivered_once(self):
@@ -167,6 +184,23 @@ class MissionTests(unittest.TestCase):
             for call in w.calls + r.calls:
                 self.assertEqual(call[0], REQUEST)
                 self.assertEqual(call[1], CRITERIA)
+
+    def test_rt01_accepte_on_not_ready_plan_triggers_retry(self):
+        """RT-01 intégration : un relecteur qui émet ACCEPTE sur un plan portant le signal non-prêt
+        provoque une erreur technique (relance), exactement comme une revue malformée."""
+        # Le signal doit être dans le corps du plan (entre BEGIN et END) pour être détecté par _plan_snap
+        not_ready_plan = plan_text(extra=mission._PLAN_NOT_READY + " — décision requise")
+        # 1er appel : ACCEPTE sur plan non prêt → TechnicalError → relance bornée
+        # 2e appel : ACCEPTE encore → 2e TechnicalError → erreur_technique finale
+        with Workdir() as wd:
+            p = project(wd)
+            w = Fake([not_ready_plan])
+            r = Fake([ACCEPT, ACCEPT])
+            out = go(p, w, r)
+            self.assertEqual(out["issue"], "erreur_technique")
+            trace = json.load(open(os.path.join(p, out["trace"])))
+            self.assertTrue(trace["erreurs_techniques"])
+            self.assertIn("RT-01", trace["erreurs_techniques"][0]["cause"])
 
     def test_technical_retry_is_bounded_and_separate_from_corrections(self):
         with Workdir() as wd:

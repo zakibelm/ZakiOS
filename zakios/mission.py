@@ -27,6 +27,7 @@ from .activate import Root, UnsafePath
 
 REVIEW_BEGIN = "=== DEBUT DE LA REVUE ZAKIOS ==="
 REVIEW_END = "=== FIN DE LA REVUE ZAKIOS ==="
+_PLAN_NOT_READY = "⚠ CE PLAN N'EST PAS PRÊT À EXÉCUTER"  # signal RT-01 émis par le rédacteur
 GRAVITIES = ("bloquant", "majeur", "mineur", "clarification")
 VERDICTS = ("ACCEPTE", "A_CORRIGER", "CLARIFICATION_REQUISE")
 BUSINESS_OUTCOMES = ("accepte", "clarification_requise", "plafond_atteint")  # issues métier attendues
@@ -113,7 +114,7 @@ def parse_clarification(body, known_ids=None):
     return {"criteres": ids, "blocage": fields["blocage"], "question": fields["question"]}
 
 
-def parse_review_full(text, criteria=None, plan_sha=None):
+def parse_review_full(text, criteria=None, plan_sha=None, plan_text=None):
     """(verdict, constats, couverture) d'après la réponse du relecteur de plan.
 
     Contrôles DÉTERMINISTES de format et de cohérence (le code les impose, le relecteur ne peut pas les contourner) :
@@ -121,7 +122,8 @@ def parse_review_full(text, criteria=None, plan_sha=None):
     - A_CORRIGER exige au moins un constat bloquant ou majeur et aucune clarification ;
     - CLARIFICATION_REQUISE exige au moins un constat `[clarification]` complet (critères concernés, blocage, question) ;
     - si `criteria` est fourni, la couverture nomme chaque critère une fois, sans en inventer ;
-    - si `plan_sha` est fourni, la revue doit recopier l'empreinte du plan examiné (« Plan examiné : … »), sinon refus.
+    - si `plan_sha` est fourni, la revue doit recopier l'empreinte du plan examiné (« Plan examiné : … »), sinon refus ;
+    - RT-01 : si `plan_text` est fourni et contient le signal « plan non prêt » (_PLAN_NOT_READY), ACCEPTE est interdit.
     Ce qui n'est PAS garanti par le code : que la couverture déclarée soit sémantiquement juste. C'est un jugement du
     relecteur (modèle), mesuré par les essais, pas une garantie technique."""
     lines = text.split("\n")
@@ -184,6 +186,8 @@ def parse_review_full(text, criteria=None, plan_sha=None):
             raise TechnicalError("revue incohérente : ACCEPTE malgré une clarification requise")
         if not_covered:
             raise TechnicalError("revue incohérente : ACCEPTE malgré un critère abandonné ou non couvert (%s)" % ", ".join(not_covered))
+        if plan_text is not None and _PLAN_NOT_READY in plan_text:
+            raise TechnicalError("revue incohérente RT-01 : ACCEPTE sur un plan portant le signal « non prêt à exécuter »")
     elif verdict == "A_CORRIGER":
         if clarif:
             raise TechnicalError("revue incohérente : A_CORRIGER avec une clarification requise (verdict CLARIFICATION_REQUISE attendu)")
@@ -195,9 +199,9 @@ def parse_review_full(text, criteria=None, plan_sha=None):
     return verdict, findings, coverage
 
 
-def parse_review(text, criteria=None, plan_sha=None):
+def parse_review(text, criteria=None, plan_sha=None, plan_text=None):
     """(verdict, constats) — voir `parse_review_full`."""
-    verdict, findings, _ = parse_review_full(text, criteria, plan_sha)
+    verdict, findings, _ = parse_review_full(text, criteria, plan_sha, plan_text)
     return verdict, findings
 
 
@@ -410,10 +414,11 @@ def run_mission(project, request, criteria, writer, reviewer, components=None, m
         plan_sha = _sha(plan)
         entry = {"tour": turn + 1, "plan_sha256": plan_sha, "chemin_propose": path, "relances_planificateur": len(errs)}
         trace["tours"].append(entry)
+        _plan_snap = plan  # capture pour la lambda (évite la capture tardive de la boucle)
         try:
             _, (verdict, found, coverage), errs = _attempt(
-                lambda: counted_reviewer(request, criteria, plan),
-                lambda raw: parse_review_full(raw, criteria, plan_sha),
+                lambda: counted_reviewer(request, criteria, _plan_snap),
+                lambda raw: parse_review_full(raw, criteria, plan_sha, _plan_snap),
                 max_technical_retries, trace, "plan-reviewer", turn + 1, journal, tool_audit)
         except ConfinementError as exc:
             outcome, cause, sub = "erreur_technique", "confinement : %s" % exc, "confinement"
