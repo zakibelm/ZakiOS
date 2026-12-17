@@ -1,0 +1,42 @@
+# Déploiement ZakiOS — compose de référence
+# Usage :
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Secrets requis dans /etc/zakios/pilote.env :
+#   ZAKIOS_PILOT_TOKEN=<jeton >=16 chars>
+#   ANTHROPIC_API_KEY=<clé>   # optionnel si claude login est utilisé à la place
+#
+# Volume zakios-claude : persiste la connexion `claude login` entre reconstructions.
+# Si la connexion est perdue après un rebuild, relancer :
+#   docker exec -it zakios-pilote claude login
+
+services:
+  pilote:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        PINNED_COMMIT: ${PINNED_COMMIT:-}   # vide = pas de clone figé (dev local)
+    image: zakios-pilote:latest
+    container_name: zakios-pilote
+    restart: always
+    ports:
+      - "127.0.0.1:8790:8787"
+    env_file:
+      - /etc/zakios/pilote.env
+    volumes:
+      - zakios-data:/var/lib/zakios-pilote
+      - zakios-claude:/home/pilote/.claude
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request,sys; r=urllib.request.urlopen('http://localhost:8787/api/sante'); sys.exit(0 if b'ok' in r.read() else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  zakios-data:
+    external: true
+  zakios-claude:
+    external: true
