@@ -79,3 +79,8 @@ dialog{max-width:min(860px,94vw);width:100%;border:1px solid var(--line);border-
 @media print{.sidebar,.skip{display:none}.main-shell{margin:0;width:100%}}
 .scroll{overflow-x:auto}
 #logout{margin-left:12px}
+
+/* utilitaires (remplacent les styles en ligne, interdits par la CSP style-src 'self') */
+.u-bl-info{border-left:4px solid var(--info)}.u-bl-ok{border-left:4px solid var(--ok)}.u-ok-dot{color:var(--ok);margin-right:6px}
+.u-mb10{margin-bottom:10px}.u-mla{margin-left:auto}.u-mt12{margin-top:12px}.u-m0010{margin:0 0 10px}.u-m006{margin:0 0 6px}
+.u-m0{margin:0}.u-m400{margin:4px 0 0}label.check.u-souvenir{margin:10px 0 0;font-weight:400;font-size:15px}

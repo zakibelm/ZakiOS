@@ -79,12 +79,13 @@ class Navigateur(unittest.TestCase):
         pg.goto(self.url)
         pg.fill("#jeton", TOKEN)
         pg.click("#form-connexion button")
-        pg.wait_for_selector("text=Missions de ce pilote")
+        pg.wait_for_selector("text=Dernières missions")
         return pg
 
     def lancer(self, pg, demande=None):
         pg.goto(self.url + "#/mission")
         pg.wait_for_selector("#form-mission")
+        pg.click("#charger-exemple")                 # le formulaire est vide par défaut : l'exemple se charge exprès
         if demande:
             pg.fill("#demande", demande)
         pg.click("#lancer")
@@ -184,6 +185,43 @@ class Navigateur(unittest.TestCase):
         self.assertIn("Critères satisfaits", pg.inner_text("#campagne-C4"))
         self.assertEqual(pg.locator("article[id^=campagne-]").count(), 5)
         self.assertNotRegex(txt, r"\d+\s?%")                              # aucun pourcentage agrégé
+
+    def test_formulaire_vide_par_defaut_exemple_charge_expres(self):
+        pg = self.page()
+        pg.goto(self.url + "#/mission")
+        pg.wait_for_selector("#form-mission")
+        self.assertEqual(pg.input_value("#demande"), "")               # aucune mission payante en un seul clic
+        self.assertEqual(pg.input_value("#criteres"), "")
+        self.assertIn("pay.py", pg.get_attribute("#demande", "placeholder"))
+        pg.click("#charger-exemple")
+        self.assertIn("pay.py", pg.input_value("#demande"))
+        self.assertTrue(pg.input_value("#criteres").startswith("C1 "))
+
+    def test_repondre_a_une_clarification_relance_une_mission(self):
+        pg = self.page()
+        premiere = self.lancer(pg, "Critères contradictoires")
+        self.assertIn("CLARIFICATION REQUISE", pg.inner_text("#m-bandeau"))
+        pg.fill("#precisions", "Les appelants passent un pourcentage 0-100 ; base sqlite3.")
+        pg.click("#relancer")
+        pg.wait_for_function("(p) => document.querySelector('#m-id') && document.querySelector('#m-id').textContent !== p", arg=premiere)
+        pg.wait_for_selector("#m-bandeau", timeout=60000)
+        seconde = pg.inner_text("#m-id")
+        self.assertNotEqual(seconde, premiere)
+        etat = self.mgr.get(seconde)
+        self.assertIn("clarification de la mission " + premiere, etat["demande"])
+        self.assertIn("base sqlite3", etat["demande"])
+        self.assertEqual(etat["criteres"], self.mgr.get(premiere)["criteres"])
+        self.assertEqual(self.erreurs, [])
+
+    def test_bibliotheque_recherche_sans_resultat_le_dit(self):
+        pg = self.page()
+        pg.goto(self.url + "#/bibliotheque")
+        pg.wait_for_selector("#grille article")
+        pg.fill("#recherche", "zzzqqq")
+        self.assertEqual(pg.locator("#grille article").count(), 0)
+        self.assertIn("Aucun rôle ni règle ne correspond", pg.inner_text("#biblio-compte"))
+        pg.fill("#recherche", "")
+        self.assertGreater(pg.locator("#grille article").count(), 0)
 
     def test_bibliotheque_lit_la_source_exacte(self):
         pg = self.page()

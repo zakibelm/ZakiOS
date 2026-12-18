@@ -53,27 +53,9 @@ async function route() {
   document.title = CRUMB[page] + " — ZakiOS";
   const s = await api("/api/sante");          // sonde non authentifiée : évite une erreur 401 dans la console avant connexion
   if (my !== ROUTE_ID) return;
-  if (s.data) modeBadge({mode: s.data.mode});
+  modeBadge(s.data || {});
   $("#logout").hidden = !(s.data && s.data.connecte);
-  if (!(s.data && s.data.connecte)) {
-    const loginMode = s.data && s.data.login_mode;
-    const saved = (() => { try { return localStorage.getItem("zakios_jeton"); } catch (_) { return null; } })();
-    if (saved) {
-      let body = null;
-      if (loginMode === "credentials") {
-        try { body = JSON.parse(saved); } catch (_) {}
-      } else {
-        body = {jeton: saved};
-      }
-      if (body) {
-        const r = await post("/api/connexion", body);
-        if (my !== ROUTE_ID) return;
-        if (r.ok) { route(); return; }
-      }
-      try { localStorage.removeItem("zakios_jeton"); } catch (_) {}
-    }
-    return connexion(main, loginMode);
-  }
+  if (!(s.data && s.data.connecte)) return connexion(main, s.data && s.data.login_mode);
   const e = await api("/api/etat");
   if (!e.ok) return connexion(main);
   MODE = e.data.mode; modeBadge(e.data);
@@ -90,7 +72,9 @@ async function route() {
   main.focus({preventScroll: true});
 }
 function modeBadge(d) {
-  const m = $("#mode"); m.className = "mode " + d.mode;
+  const m = $("#mode");
+  if (!d.mode) { m.className = "mode"; m.textContent = ""; m.hidden = true; return; }   // non connecté : le serveur ne révèle pas le mode
+  m.hidden = false; m.className = "mode " + d.mode;
   m.textContent = d.mode === "simulation" ? "SIMULATION — aucun modèle n'est appelé" : "Mode réel — appels à de vrais agents";
 }
 const intro = (eyebrow, title, lead) => [h("span", {class: "eyebrow reveal"}, eyebrow), h("h1", {class: "reveal"}, title), h("p", {class: "lead reveal"}, lead)];
@@ -116,18 +100,13 @@ function connexion(main, loginMode) {
       ev.preventDefault();
       const jeton = inp.value; inp.value = "";
       const identifiant = credMode ? inpUser.value : undefined;
-      const body = credMode ? {identifiant, jeton} : {jeton};
-      const r = await post("/api/connexion", body);
-      if (r.ok) {
-        if (cbSouvenir.checked) {
-          try { localStorage.setItem("zakios_jeton", credMode ? JSON.stringify({identifiant, jeton}) : jeton); } catch (_) {}
-        }
-        route();
-      } else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
+      const body = Object.assign(credMode ? {identifiant, jeton} : {jeton}, {souvenir: cbSouvenir.checked});
+      const r = await post("/api/connexion", body);   // « se souvenir » = cookie de session longue (HttpOnly), jamais le mot de passe
+      if (r.ok) route();
+      else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
     }}}, ...fields,
-    h("label", {class: "check", for: "souvenir", style: "margin:10px 0 0;font-weight:400;font-size:15px"}, cbSouvenir, "Se souvenir sur cet appareil"),
-    h("p", {style: "margin-top:12px"}, h("button", {type: "submit"}, "Entrer")), err)));
-  api("/api/sante").then((s) => { if (s.data) modeBadge(s.data); });
+    h("label", {class: "check u-souvenir", for: "souvenir"}, cbSouvenir, "Se souvenir sur cet appareil (30 jours)"),
+    h("p", {class: "u-mt12"}, h("button", {type: "submit"}, "Entrer")), err)));
   (inpUser || inp).focus();
 }
 
@@ -148,9 +127,9 @@ async function dashboard(root, etat) {
   root.append(...intro("Votre poste de pilotage", "Centre de commandement.", "Lancez une mission, suivez les agents, confirmez seulement après relecture."), modeNotice());
 
   if (enCours.length) {
-    root.append(h("section", {class: "panel reveal", style: "border-left:4px solid var(--ok)", "aria-label": "Missions actives"},
-      h("div", {class: "row between"}, h("h2", {style: "margin:0"}, h("span", {class: "blink", "aria-hidden": "true", style: "color:var(--ok);margin-right:6px"}, "◉"), enCours.length + " mission" + (enCours.length > 1 ? "s" : "") + " en cours"), h("span", {class: "note"}, "Actualisation dans 10 s")),
-      h("ul", {class: "mlist mlist-2l"}, enCours.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), h("span", {class: "v neutre"}, "EN COURS"), h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
+    root.append(h("section", {class: "panel reveal u-bl-ok", "aria-label": "Missions actives"},
+      h("div", {class: "row between"}, h("h2", {class: "u-m0"}, h("span", {class: "blink u-ok-dot", "aria-hidden": "true"}, "◉"), enCours.length + " mission" + (enCours.length > 1 ? "s" : "") + " en cours"), h("span", {class: "note"}, "Actualisation dans 10 s")),
+      h("ul", {class: "mlist mlist-2l"}, enCours.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), h("span", {class: "v neutre"}, "EN COURS"), h("span", {class: "note u-mla"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
     timer = setTimeout(route, 10000);
   }
 
@@ -161,19 +140,19 @@ async function dashboard(root, etat) {
   );
 
   if (needsAction.length) {
-    root.append(h("section", {class: "panel reveal", style: "border-left:4px solid var(--info)", "aria-label": "Actions requises"},
-      h("h2", {style: "margin:0 0 6px"}, "⚠ Décisions en attente (" + needsAction.length + ")"),
-      h("p", {class: "note", style: "margin:0 0 10px"}, "Ces missions attendent votre décision pour progresser."),
-      h("ul", {class: "mlist mlist-2l"}, needsAction.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), ibadge("clarification_requise"), h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
+    root.append(h("section", {class: "panel reveal u-bl-info", "aria-label": "Actions requises"},
+      h("h2", {class: "u-m006"}, "⚠ Décisions en attente (" + needsAction.length + ")"),
+      h("p", {class: "note u-m0010"}, "Ces missions attendent votre décision pour progresser."),
+      h("ul", {class: "mlist mlist-2l"}, needsAction.map((m) => h("li", {}, h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id), ibadge("clarification_requise"), h("span", {class: "note u-mla"}, tempsRelatif(m.cree_le))), hokn(m.demande))))));
   }
 
   root.append(h("section", {class: "panel reveal"},
-    h("div", {class: "row between", style: "margin-bottom:10px"}, h("h2", {style: "margin:0"}, "Dernières missions"), h("a", {class: "btn", href: "#/mission"}, "Nouvelle mission ", h("span", {"aria-hidden": "true"}, "↗"))),
+    h("div", {class: "row between u-mb10"}, h("h2", {class: "u-m0"}, "Dernières missions"), h("a", {class: "btn", href: "#/mission"}, "Nouvelle mission ", h("span", {"aria-hidden": "true"}, "↗"))),
     ms.length ? h("ul", {class: "mlist mlist-2l"}, ms.slice(0, 12).map((m) => h("li", {},
         h("div", {class: "row"}, h("a", {href: "#/mission/" + m.id}, m.id),
           m.etat_final ? ibadge(m.etat_final) : h("span", {class: "v neutre"}, m.statut === "en_cours" ? "EN COURS" : m.statut),
           m.livre ? h("span", {class: "v accepte"}, h("i", {"aria-hidden": "true"}, "✔"), "enregistré") : null,
-          h("span", {class: "note", style: "margin-left:auto"}, tempsRelatif(m.cree_le))),
+          h("span", {class: "note u-mla"}, tempsRelatif(m.cree_le))),
         hokn(m.demande))))
       : h("p", {class: "note"}, "Aucune mission pour l'instant.")));
 
@@ -181,18 +160,23 @@ async function dashboard(root, etat) {
     h("div", {class: "hero-copy"}, h("h2", {}, "Du besoin au résultat, preuve après preuve."), h("p", {}, "Un plan est écrit, relu indépendamment, corrigé au plus deux fois, puis livré — ou arrêté s'il faut une décision de votre part.")),
     h("div", {class: "ring-wrap", "aria-hidden": "true"}, h("div", {class: "ring"}, h("b", {}, "Planifier"), h("b", {}, "Exécuter"), h("b", {}, "Vérifier"), h("b", {}, "Agir"), h("div", {class: "ring-core"}, "PDCA")))));
 }
-const hokn = (t) => t ? h("p", {class: "note", style: "margin:4px 0 0"}, t) : null;
+const hokn = (t) => t ? h("p", {class: "note u-m400"}, t) : null;
 const stat = (v, t) => h("div", {class: "stat"}, h("strong", {}, String(v)), h("span", {}, t));
 
 // ---- atelier : formulaire + suivi ------------------------------------------------------------------------------------
+const EXEMPLE = {demande: "Planifie la correction du module de paiement src/pay.py : la remise est un pourcentage 0-100 et la lecture d'un utilisateur doit utiliser une requête paramétrée.",
+  criteres: "C1 remise correcte aux bornes 0 et 100\nC2 requête SQL paramétrée\nC3 aucune régression sur les appels existants"};
+const MAX_DEMANDE = 2000;   // même borne que le serveur (max_request_chars)
 async function mission(root, etat, id, my) {
   root.append(...intro("Atelier de mission", "Confiez une mission aux agents.", "Chaque mission s'exécute dans une copie jetable d'un projet d'exemple ; vous gardez la main sur l'enregistrement."), modeNotice());
   if (id) { const box = h("div", {id: "suivi"}); root.append(box); return suivre(box, id, my); }
   const err = h("p", {class: "err", role: "alert", id: "erreur-mission"});
   let busy = false;
-  const dem = h("textarea", {id: "demande", rows: "4", maxlength: "2000", required: true}, "Planifie la correction du module de paiement src/pay.py : la remise est un pourcentage 0-100 et la lecture d'un utilisateur doit utiliser une requête paramétrée.");
-  const cri = h("textarea", {id: "criteres", rows: "5", required: true}, "C1 remise correcte aux bornes 0 et 100\nC2 requête SQL paramétrée\nC3 aucune régression sur les appels existants");
+  // L'exemple n'est qu'une indication : une mission réelle (payante) n'est jamais lancée sans texte saisi ou chargé exprès.
+  const dem = h("textarea", {id: "demande", rows: "4", maxlength: "2000", required: true, placeholder: "Ex. : " + EXEMPLE.demande});
+  const cri = h("textarea", {id: "criteres", rows: "5", required: true, placeholder: "Ex. :\n" + EXEMPLE.criteres});
   const btn = h("button", {type: "submit", id: "lancer"}, "Lancer la mission");
+  const charger = h("button", {type: "button", class: "btn secondary", id: "charger-exemple", on: {click: () => { dem.value = EXEMPLE.demande; cri.value = EXEMPLE.criteres; dem.focus(); }}}, "Charger l'exemple");
   const l = etat.limites;
   root.append(h("form", {id: "form-mission", class: "panel reveal", on: {submit: async (ev) => {
       ev.preventDefault(); if (busy) return; busy = true; btn.disabled = true; err.textContent = "";
@@ -202,7 +186,7 @@ async function mission(root, etat, id, my) {
     }}},
     h("label", {for: "demande"}, "Demande"), dem,
     h("label", {for: "criteres"}, "Critères obligatoires (un par ligne, chacun commence par un identifiant : C1, C2…)"), cri,
-    h("p", {}, btn), err,
+    h("p", {class: "row"}, btn, charger), err,
     h("p", {class: "note"}, "Limites : " + l.missions_simultanees + " mission simultanée, " + Math.round(l.duree_max_mission_s / 60) + " min max, " + l.appels_max + " appels d'agents max, " + l.missions_par_heure + " missions par heure.")),
     h("details", {class: "panel reveal"}, h("summary", {}, "Projet d'exemple (lecture seule pour les agents)"), h("pre", {}, Object.entries(etat.exemple).map(([f, c]) => "# " + f + "\n" + c).join("\n"))));
   dem.focus();
@@ -232,7 +216,7 @@ function rendreFinal(box, m, id, my) {
   if (m.etat_final) {
     const [i, t, ex] = ISSUE[m.etat_final];
     kids.push(h("div", {class: "banner " + m.etat_final, id: "m-bandeau", role: "status", "data-issue": m.etat_final}, h("span", {class: "big", "aria-hidden": "true"}, i), h("div", {}, h("strong", {}, t), h("p", {}, ex))));
-    if (m.clarification) kids.push(clarification(m.clarification));
+    if (m.clarification) kids.push(clarification(m.clarification), repondre(m));
     if (m.apercu) kids.push(apercu(m, box, id, my));
     kids.push(h("h3", {}, "Plans et revues"), ...m.tours.map((t) => tour(m, t)));
     kids.push(erreurs(m), ecarts(m), preuvesMission(m));
@@ -244,6 +228,24 @@ function rendreFinal(box, m, id, my) {
 function clarification(c) {
   return h("section", {class: "card", id: "m-clarification"}, h("h3", {}, "Question posée"), h("p", {}, "Critères concernés : " + c.criteres.join(", ")),
     h("ul", {class: "list"}, c.blocages.map((x) => h("li", {}, "Blocage : " + x)), c.questions.map((x) => h("li", {}, "Question : " + x))));
+}
+// Répondre à une clarification = nouvelle mission (même critères) dont la demande porte les précisions : le coordinateur
+// reste seul juge ; le navigateur ne fait que composer le texte.
+function repondre(m) {
+  const entete = m.demande + "\n\nPrécisions apportées après la clarification de la mission " + m.id + " :\n";
+  const reste = MAX_DEMANDE - entete.length;
+  const err = h("p", {class: "err", role: "alert"});
+  const sec = h("section", {class: "card", id: "m-repondre"}, h("h3", {}, "Répondre et relancer"));
+  if (reste < 20) return sec.append(h("p", {class: "note"}, "La demande d'origine est trop longue pour y ajouter des précisions : lancez une nouvelle mission avec une demande reformulée.")), sec;
+  const txt = h("textarea", {id: "precisions", rows: "4", maxlength: String(reste), required: true, placeholder: "Vos réponses aux questions ci-dessus"});
+  const btn = h("button", {type: "submit", id: "relancer"}, "Relancer avec ces précisions");
+  sec.append(h("form", {on: {submit: async (ev) => {
+      ev.preventDefault(); if (btn.disabled || !txt.value.trim()) return; btn.disabled = true; err.textContent = "";
+      const r = await post("/api/missions", {demande: entete + txt.value.trim(), criteres: m.criteres});
+      btn.disabled = false;
+      if (r.ok) location.hash = "#/mission/" + r.data.id; else err.textContent = (r.data && r.data.erreur) || "échec (" + r.status + ")";
+    }}}, h("label", {for: "precisions"}, "Vos précisions (une nouvelle mission est lancée avec les mêmes critères)"), txt, h("p", {}, btn), err));
+  return sec;
 }
 function apercu(m, box, id, my) {
   const ap = m.apercu, sec = h("section", {class: "card", id: "m-apercu"});
@@ -318,11 +320,16 @@ function campagne(c) {
 async function bibliotheque(root) {
   const r = await api("/api/bibliotheque"); const comps = r.data.composants;
   const grid = h("div", {class: "grid c2", id: "grille"});
-  const draw = (q) => grid.replaceChildren(...comps.filter((c) => (c.nom + " " + c.description).toLowerCase().includes(q.toLowerCase())).map((c) =>
-    h("article", {class: "card"}, h("div", {class: "row between"}, h("h3", {}, c.nom), h("span", {class: "v neutre"}, c.type)), h("p", {}, c.description || "Règles communes de la méthode PDCA."),
-      h("p", {class: "hash"}, "sha256 " + c.sha256.slice(0, 16) + "…"), h("button", {type: "button", on: {click: () => ouvrir(c)}}, "Lire la source"))));
+  const count = h("p", {class: "note", id: "biblio-compte", role: "status"});
+  const draw = (q) => {
+    const list = comps.filter((c) => (c.nom + " " + c.description).toLowerCase().includes(q.toLowerCase()));
+    count.textContent = list.length ? list.length + " composant(s) affiché(s) sur " + comps.length + "." : "Aucun rôle ni règle ne correspond à « " + q + " ».";
+    grid.replaceChildren(...list.map((c) =>
+      h("article", {class: "card"}, h("div", {class: "row between"}, h("h3", {}, c.nom), h("span", {class: "v neutre"}, c.type)), h("p", {}, c.description || "Règles communes de la méthode PDCA."),
+        h("p", {class: "hash"}, "sha256 " + c.sha256.slice(0, 16) + "…"), h("button", {type: "button", on: {click: () => ouvrir(c)}}, "Lire la source"))));
+  };
   root.append(...intro("Bibliothèque", "Les rôles et le socle du moteur.", "Lecture seule : contenu exact des fichiers du dépôt utilisés par les missions."),
-    h("label", {for: "recherche"}, "Rechercher"), h("input", {id: "recherche", type: "search", on: {input: (e) => draw(e.target.value)}}), h("div", {}, grid));
+    h("label", {for: "recherche"}, "Rechercher"), h("input", {id: "recherche", type: "search", on: {input: (e) => draw(e.target.value)}}), count, h("div", {}, grid));
   draw("");
 }
 // ---- veille outils ---------------------------------------------------------------------------------------------------
@@ -361,7 +368,9 @@ function ouvrir(c) {
   $("#detail-title").textContent = c.nom; $("#detail-desc").textContent = c.description; $("#detail-hash").textContent = c.chemin + " · sha256 " + c.sha256; $("#detail-text").textContent = c.texte;
   $("#detail").showModal();
 }
-$("#logout").addEventListener("click", async () => { try { localStorage.removeItem("zakios_jeton"); } catch (_) {} await post("/api/deconnexion", {}); route(); });
+$("#logout").addEventListener("click", async () => { await post("/api/deconnexion", {}); route(); });
+// Les versions précédentes gardaient le mot de passe EN CLAIR dans le navigateur (« Se souvenir ») : on l'efface. Rien n'y est plus écrit.
+try { localStorage.removeItem("zakios_jeton"); } catch (_) { /* stockage indisponible */ }
 $("#detail-close").addEventListener("click", () => $("#detail").close());
 window.addEventListener("hashchange", route);
 route();
