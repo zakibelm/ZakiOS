@@ -3,6 +3,7 @@
 Sécurité : jeton d'accès obligatoire (cookie de session HttpOnly/SameSite=Strict ou en-tête Bearer), limitation des
 essais de connexion, en-tête `X-Zakios-Pilote` exigé sur les POST (anti-CSRF), CSP stricte sans script en ligne, corps
 de requête borné, aucune clé ni variable d'environnement renvoyée au navigateur."""
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -22,6 +23,7 @@ STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "gsap.min.js": "text/javascript; charset=utf-8"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 MID = r"(p-[0-9a-f]{10})"
 
 
@@ -30,9 +32,34 @@ class Pilot:
         cfg.validate()
         self.cfg = cfg
         self.manager = manager or Manager(cfg)
-        self.sessions = {}      # id de session -> expiration
+        self.sessions = {}      # empreinte sha256 de l'id de session -> expiration (l'id lui-même n'est jamais stocké)
         self.failures = {}      # adresse -> [horodatages d'échecs de connexion]
         self.lock = __import__("threading").Lock()
+        self.sessions_path = os.path.join(os.path.abspath(cfg.data_dir), "sessions.json")
+        self._load_sessions()
+
+    # --- sessions : conservées sur disque (empreintes seulement) pour survivre à un redémarrage ---------------
+    @staticmethod
+    def _key(sid):
+        return hashlib.sha256(sid.encode()).hexdigest()
+
+    def _load_sessions(self):
+        try:
+            with open(self.sessions_path, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            now = time.time()
+            self.sessions = {k: float(v) for k, v in raw.items() if isinstance(k, str) and len(k) == 64 and float(v) > now}
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.sessions = {}
+
+    def _save_sessions(self):
+        """Appelé sous self.lock. Écriture atomique, fichier lisible par le seul utilisateur du service."""
+        os.makedirs(os.path.dirname(self.sessions_path), exist_ok=True)
+        tmp = self.sessions_path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(self.sessions, fh)
+        os.replace(tmp, self.sessions_path)
 
     def check_token(self, candidate):
         return isinstance(candidate, str) and hmac.compare_digest(candidate.encode(), self.cfg.token.encode())
@@ -43,21 +70,25 @@ class Pilot:
         return (isinstance(username, str) and hmac.compare_digest(username.encode(), self.cfg.username.encode()) and
                 isinstance(token, str) and hmac.compare_digest(token.encode(), self.cfg.token.encode()))
 
-    def new_session(self):
+    def new_session(self, ttl=None):
         sid = secrets.token_urlsafe(32)
         with self.lock:
             now = time.time()
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
-            self.sessions[sid] = now + self.cfg.session_ttl
+            self.sessions[self._key(sid)] = now + (ttl or self.cfg.session_ttl)
+            self._save_sessions()
         return sid
 
     def session_ok(self, sid):
         with self.lock:
-            return bool(sid) and self.sessions.get(sid, 0) > time.time()
+            return bool(sid) and self.sessions.get(self._key(sid), 0) > time.time()
 
     def drop_session(self, sid):
+        if not sid:
+            return
         with self.lock:
-            self.sessions.pop(sid, None)
+            if self.sessions.pop(self._key(sid), None) is not None:
+                self._save_sessions()
 
     def too_many_failures(self, ip):
         with self.lock:
@@ -110,6 +141,8 @@ def make_handler(pilot):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Permissions-Policy", PERMISSIONS)
             if cfg.secure_cookie:
                 self.send_header("Strict-Transport-Security", "max-age=31536000")
             for k, v in extra:
@@ -170,8 +203,12 @@ def make_handler(pilot):
                 if path in ("/app.js", "/style.css", "/gsap.min.js"):
                     return self._static(path[1:])
                 if path == "/api/sante":
-                    return self._json(200, {"ok": True, "mode": pilot.manager.mode, "connecte": self._authed(),
-                                            "login_mode": "credentials" if cfg.username else "token"})
+                    # sonde publique : le mode d'exécution n'est révélé qu'aux sessions connectées
+                    connecte = self._authed()
+                    out = {"ok": True, "connecte": connecte, "login_mode": "credentials" if cfg.username else "token"}
+                    if connecte:
+                        out["mode"] = pilot.manager.mode
+                    return self._json(200, out)
                 if not self._authed():
                     return self._err(401, "accès non autorisé")
                 if path == "/api/etat":
@@ -250,8 +287,10 @@ def make_handler(pilot):
                     if not pilot.check_credentials(body.get("identifiant"), body.get("jeton")):
                         pilot.note_failure(ip)
                         return self._err(401, "identifiants invalides")
-                    sid = pilot.new_session()
-                    flags = "HttpOnly; SameSite=Strict; Path=/; Max-Age=%d%s" % (cfg.session_ttl, "; Secure" if cfg.secure_cookie else "")
+                    # « Se souvenir » : session longue côté serveur ; aucun mot de passe n'est conservé dans le navigateur
+                    ttl = cfg.remember_ttl if body.get("souvenir") is True else cfg.session_ttl
+                    sid = pilot.new_session(ttl)
+                    flags = "HttpOnly; SameSite=Strict; Path=/; Max-Age=%d%s" % (ttl, "; Secure" if cfg.secure_cookie else "")
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=%s; %s" % (sid, flags))])
                 if path == "/api/deconnexion":
                     pilot.drop_session(self._cookie())

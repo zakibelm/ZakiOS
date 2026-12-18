@@ -24,6 +24,7 @@ class Config:
     max_criterion_chars: int = 300
     max_body_bytes: int = 16384
     session_ttl: int = 8 * 3600
+    remember_ttl: int = 30 * 86400     # case « Se souvenir sur cet appareil » : session de 30 jours (cookie HttpOnly)
     login_failures_max: int = 5        # par adresse et par fenêtre de 10 minutes
     secure_cookie: bool = False        # True derrière HTTPS (ajoute aussi l'en-tête HSTS)
     trusted_proxies: tuple = ("127.0.0.1", "::1")   # seuls ces pairs peuvent fournir X-Real-IP (ZAKIOS_PILOT_TRUSTED_PROXIES, séparés par des virgules)

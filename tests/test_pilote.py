@@ -159,7 +159,45 @@ class Pilote(unittest.TestCase):
             self.assertEqual(self.req("GET", f, auth=False, raw=True)[0], 200, f)
         js = self.req("GET", "/app.js", auth=False, raw=True)[1].decode()
         self.assertNotIn("innerHTML", js)
-        self.assertNotIn("localStorage", js)       # aucune livraison ni donnée stockée dans le navigateur
+        self.assertNotRegex(js, r"\bstyle:\s*\"")          # aucun style en ligne : la CSP (style-src 'self') les bloquerait
+        self.assertNotIn("localStorage.setItem", js)   # rien n'est écrit dans le navigateur (ni livraison, ni mot de passe)
+        self.assertNotIn("localStorage.getItem", js)   # seul l'effacement de l'ancien mot de passe stocké en clair subsiste
+        self.assertEqual(h["X-Frame-Options"], "DENY")
+        self.assertIn("camera=()", h["Permissions-Policy"])
+        self.assertIn("geolocation=()", h["Permissions-Policy"])
+
+    def test_sante_ne_revele_le_mode_qu_aux_sessions_connectees(self):
+        anon = self.req("GET", "/api/sante", auth=False)[1]
+        self.assertEqual(anon["ok"], True)
+        self.assertFalse(anon["connecte"])
+        self.assertNotIn("mode", anon)
+        self.assertIn("login_mode", anon)
+        conn = self.req("GET", "/api/sante", headers={"Authorization": "Bearer " + TOKEN})[1]
+        self.assertTrue(conn["connecte"])
+        self.assertEqual(conn["mode"], "simulation")
+
+    def test_se_souvenir_session_longue_sans_mot_de_passe_conserve(self):
+        st, _, h = self.req("POST", "/api/connexion", {"jeton": TOKEN}, auth=False)
+        self.assertEqual(st, 200)
+        self.assertIn("Max-Age=%d" % self.cfg.session_ttl, h["Set-Cookie"])
+        st, _, h = self.req("POST", "/api/connexion", {"jeton": TOKEN, "souvenir": True}, auth=False)
+        self.assertEqual(st, 200)
+        self.assertIn("Max-Age=%d" % self.cfg.remember_ttl, h["Set-Cookie"])
+        self.assertIn("HttpOnly", h["Set-Cookie"])
+
+    def test_sessions_survivent_au_redemarrage_et_ne_stockent_pas_l_identifiant(self):
+        st, _, h = self.req("POST", "/api/connexion", {"jeton": TOKEN}, auth=False)
+        sid = h["Set-Cookie"].split("zakios_pilote=")[1].split(";")[0]
+        with open(os.path.join(self.data, "sessions.json"), encoding="utf-8") as fh:
+            stocke = fh.read()
+        self.assertNotIn(sid, stocke)                                   # seule l'empreinte est écrite sur disque
+        self.assertNotIn(TOKEN, stocke)
+        self.assertEqual(oct(os.stat(os.path.join(self.data, "sessions.json")).st_mode & 0o777), "0o600")
+        from zakios.pilote.server import Pilot
+        neuf = Pilot(self.cfg, self.mgr)                                # « redémarrage » : nouvelle instance, même dossier
+        self.assertTrue(neuf.session_ok(sid))
+        neuf.drop_session(sid)
+        self.assertFalse(Pilot(self.cfg, self.mgr).session_ok(sid))     # déconnexion persistée aussi
 
     def test_aucune_dependance_externe_dans_l_interface(self):
         import re

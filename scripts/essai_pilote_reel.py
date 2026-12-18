@@ -39,7 +39,7 @@ def main():
         for _ in range(120):
             try:
                 import urllib.request
-                if json.load(urllib.request.urlopen("http://127.0.0.1:%d/api/sante" % PORT))["mode"] == "reel":
+                if json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/sante" % PORT, headers={"Authorization": "Bearer " + token}))).get("mode") == "reel":
                     break
             except Exception:
                 time.sleep(1)
@@ -57,7 +57,7 @@ def main():
             report["connexion_mauvais_jeton"] = pg.inner_text("#form-connexion .err")
             pg.fill("#jeton", token)
             pg.click("#form-connexion button")
-            pg.wait_for_selector("text=Missions de ce pilote")
+            pg.wait_for_selector("text=Dernières missions")
             report["bandeau_mode"] = pg.inner_text("#mode")
             pg.screenshot(path=os.path.join(out, "02-saisie.png"))
             cases = [("acceptee", "Planifie la correction du module de paiement src/pay.py : la remise est un pourcentage 0-100 et la lecture d'un utilisateur doit utiliser une requête paramétrée.",
