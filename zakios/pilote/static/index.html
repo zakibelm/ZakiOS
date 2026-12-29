@@ -2,47 +2,71 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1b1e22">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8f4ea">
 <title>ZakiOS — Poste de pilotage</title>
 <meta name="description" content="Pilote privé ZakiOS : missions, plans, revues, livraison contrôlée et preuves par campagne.">
+<link rel="preload" href="/polices/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/polices/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="attente">
 <a class="skip" href="#main">Aller au contenu</a>
+<!-- Une seule famille d'icônes : grille de 20, trait de 1,6, dessinées pour ZakiOS. -->
+<svg id="icones" aria-hidden="true" focusable="false">
+  <symbol id="i-accueil" viewBox="0 0 20 20"><path d="M3.5 9 10 3.5 16.5 9v7.5H12V12H8v4.5H3.5z"/></symbol>
+  <symbol id="i-atelier" viewBox="0 0 20 20"><path d="M11 4H4v12h12V9M8 12l.5-2.5 6.5-6.5 2 2-6.5 6.5z"/></symbol>
+  <symbol id="i-preuves" viewBox="0 0 20 20"><path d="M4 3h8.5L16 6.5V17H4zM7 11.5l2 2 4-4.5"/></symbol>
+  <symbol id="i-bibliotheque" viewBox="0 0 20 20"><path d="M3.5 3.5H7v13H3.5zM7 3.5h3.5v13H7zM12 4.5l2.8-.7 2.4 12-2.8.7z"/></symbol>
+  <symbol id="i-veille" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.2 12.2 4.3 4.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15.5" cy="10" r="1"/></symbol>
+  <symbol id="i-cle" viewBox="0 0 20 20"><circle cx="6.5" cy="13.5" r="3"/><path d="M8.7 11.3 16 4M13 7l2.2 2.2"/></symbol>
+  <symbol id="i-sortie" viewBox="0 0 20 20"><path d="M8 3.5H3.5v13H8M12.5 6.5 16 10l-3.5 3.5M16 10H7.5"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 20 20"><path d="m4 10.5 4 4 8-9"/></symbol>
+  <symbol id="i-corriger" viewBox="0 0 20 20"><path d="M4.5 8H12a3.7 3.7 0 0 1 0 7.5H8M8 4.5 4.5 8 8 11.5"/></symbol>
+  <symbol id="i-question" viewBox="0 0 20 20"><path d="M6.8 7.2a3.2 3.2 0 1 1 4.7 2.9c-1 .5-1.5 1.1-1.5 2.2M10 15.5v.01"/></symbol>
+  <symbol id="i-plafond" viewBox="0 0 20 20"><path d="M4 4h12M10 16.5v-9M6.5 11 10 7.5l3.5 3.5"/></symbol>
+  <symbol id="i-erreur" viewBox="0 0 20 20"><path d="M10 3.5 17.5 16.5h-15zM10 8.5v3.5M10 14.2v.01"/></symbol>
+  <symbol id="i-croix" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+  <symbol id="i-redacteur" viewBox="0 0 20 20"><path d="m4 16 1-4 8.5-8.5 3 3L8 15z"/></symbol>
+  <symbol id="i-relecteur" viewBox="0 0 20 20"><path d="M2.5 10S5.5 5 10 5s7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5z"/><circle cx="10" cy="10" r="2.2"/></symbol>
+  <symbol id="i-verdict" viewBox="0 0 20 20"><path d="M8.5 8a2.7 2.7 0 1 1 3 0l.5 3h3.5v3h-11v-3H8zM4.5 16.5h11"/></symbol>
+  <symbol id="i-enregistre" viewBox="0 0 20 20"><path d="M10 3.5V12M6.5 8.5 10 12l3.5-3.5M3.5 12.5v4h13v-4"/></symbol>
+  <symbol id="i-fleche" viewBox="0 0 20 20"><path d="M4 10h12M11 5l5 5-5 5"/></symbol>
+  <symbol id="i-externe" viewBox="0 0 20 20"><path d="M8 5H4.5v10.5H15V12M11 4.5h4.5V9M15.5 4.5 9 11"/></symbol>
+  <symbol id="i-rejouer" viewBox="0 0 20 20"><path d="M5 10a5.2 5.2 0 1 1 1.6 3.7M5 6v4h4"/></symbol>
+  <symbol id="i-encours" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></symbol>
+  <symbol id="i-feuille" viewBox="0 0 20 20"><path d="M5.5 3.5H12l2.5 2.5v10.5h-9zM8 9.5h4M8 12.5h4"/></symbol>
+</svg>
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="#/" aria-label="ZakiOS, vue d'ensemble">
-      <span class="brand-icon" aria-hidden="true">Z<i>·</i></span>
-      <span class="brand-text">Zaki<span>OS</span><small>Votre méthode. Vos agents.</small></span>
-    </a>
+    <a class="brand" href="#/"><svg class="ico" aria-hidden="true"><use href="#i-feuille"/></svg>ZakiOS</a>
     <nav aria-label="Navigation principale" id="nav">
-      <a href="#/" data-nav="dashboard"><span aria-hidden="true">◫</span>Vue d’ensemble</a>
-      <a href="#/mission" data-nav="mission"><span aria-hidden="true">↗</span>Atelier de mission</a>
-      <a href="#/preuves" data-nav="preuves"><span aria-hidden="true">◎</span>Preuves par campagne</a>
-      <a href="#/bibliotheque" data-nav="bibliotheque"><span aria-hidden="true">▦</span>Bibliothèque</a>
-      <a href="#/veille" data-nav="veille"><span aria-hidden="true">◎</span>Veille outils</a>
+      <a href="#/" data-nav="dashboard"><svg class="ico" aria-hidden="true"><use href="#i-accueil"/></svg>Accueil</a>
+      <a href="#/mission" data-nav="mission"><svg class="ico" aria-hidden="true"><use href="#i-atelier"/></svg>Atelier</a>
+      <a href="#/preuves" data-nav="preuves"><svg class="ico" aria-hidden="true"><use href="#i-preuves"/></svg>Preuves</a>
+      <button type="button" id="nav-plus" aria-expanded="false" aria-controls="nav-suite"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Plus</button>
+      <div id="nav-suite">
+        <a href="#/bibliotheque" data-nav="bibliotheque"><svg class="ico" aria-hidden="true"><use href="#i-bibliotheque"/></svg>Bibliothèque</a>
+        <a href="#/veille" data-nav="veille"><svg class="ico" aria-hidden="true"><use href="#i-veille"/></svg>Veille</a>
+      </div>
     </nav>
-    <div class="side-foot">
-      <p class="pdca"><span aria-hidden="true">↻</span> Planifier · Exécuter · Vérifier · Agir</p>
-      <a href="https://github.com/zakibelm/ZakiOS" target="_blank" rel="noopener">Dépôt source (nouvel onglet) ↗</a>
-    </div>
   </aside>
   <div class="main-shell">
     <header class="topbar">
-      <div class="crumbs">Espace personnel <span aria-hidden="true">/</span> <strong id="crumb">Vue d’ensemble</strong></div>
+      <strong id="crumb">Accueil</strong>
       <p id="mode" class="mode" role="status"></p>
-      <a id="lien-compte" class="btn secondary" href="#/compte" hidden>Mot de passe</a>
-      <button id="logout" type="button" hidden>Se déconnecter</button>
+      <a id="lien-compte" class="discret" href="#/compte" hidden><svg class="ico" aria-hidden="true"><use href="#i-cle"/></svg><span>Mot de passe</span></a>
+      <button id="logout" class="discret" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-sortie"/></svg><span>Se déconnecter</span></button>
     </header>
     <main id="main" tabindex="-1"></main>
-    <footer>ZakiOS · pilote supervisé · les verdicts et les livraisons viennent uniquement du serveur.</footer>
+    <footer><p>Les verdicts et les livraisons viennent uniquement du serveur.</p><a href="https://github.com/zakibelm/ZakiOS" target="_blank" rel="noopener">Dépôt source (nouvel onglet)</a></footer>
   </div>
 </div>
 <dialog id="detail" aria-labelledby="detail-title">
-  <div class="dlg-head"><h2 id="detail-title"></h2><button type="button" id="detail-close" class="btn secondary">Fermer</button></div>
+  <div class="dlg-head"><h2 id="detail-title"></h2><button type="button" id="detail-close" class="btn">Fermer</button></div>
   <p id="detail-desc"></p>
-  <p class="note" id="detail-hash"></p>
+  <p class="hash" id="detail-hash"></p>
   <pre id="detail-text" tabindex="0"></pre>
 </dialog>
 <script src="/gsap.min.js"></script>

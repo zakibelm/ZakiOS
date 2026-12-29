@@ -157,6 +157,12 @@ class Pilote(unittest.TestCase):
         self.assertEqual(h["Cache-Control"], "no-store")
         for f in ("/app.js", "/style.css", "/gsap.min.js"):
             self.assertEqual(self.req("GET", f, auth=False, raw=True)[0], 200, f)
+        self.assertIn("font-src 'self'", h["Content-Security-Policy"])     # polices hébergées ici, jamais ailleurs
+        for f in ("familjen-grotesk", "atkinson-hyperlegible-next"):
+            st, police, hp = self.req("GET", "/polices/%s.woff2" % f, auth=False, raw=True)
+            self.assertEqual((st, police[:4], hp["Content-Type"]), (200, b"wOF2", "font/woff2"), f)
+        for f in ("/polices/", "/polices/OFL-familjen-grotesk.txt", "/polices/../server.py", "/server.py"):
+            self.assertNotEqual(self.req("GET", f, auth=False, raw=True)[0], 200, f)     # liste fermée
         js = self.req("GET", "/app.js", auth=False, raw=True)[1].decode()
         self.assertNotIn("innerHTML", js)
         self.assertNotRegex(js, r"\bstyle:\s*\"")          # aucun style en ligne : la CSP (style-src 'self') les bloquerait
@@ -446,6 +452,25 @@ class Pilote(unittest.TestCase):
             self.assertEqual(fh.read(), "contenu préexistant de la personne\n")
         self.assertEqual(self.req("GET", "/api/missions/%s/livrable" % mid)[0], 404)
 
+    def test_reponse_a_une_clarification_marque_la_question_repondue(self):
+        lire = lambda: {m["id"]: m for m in self.req("GET", "/api/missions")[1]["missions"]}
+        question = self.start("Cas contradictoire : contradict")
+        self.wait(question)
+        self.assertFalse(lire()[question]["repondue"])
+        st, d, _ = self.req("POST", "/api/missions", {"demande": "Planifie la correction, pourcentage 0-100", "criteres": CRIT, "suite_de": question})
+        self.assertEqual(st, 202, d)
+        self.wait(d["id"])
+        self.assertTrue(lire()[question]["repondue"])
+        self.assertFalse(lire()[d["id"]]["repondue"])
+        # seule une mission en clarification peut recevoir une réponse
+        for faux in (d["id"], "p-0123456789", "../../etc", 3, ""):
+            st, _, _ = self.req("POST", "/api/missions", {"demande": "x", "criteres": CRIT, "suite_de": faux})
+            self.assertEqual(st, 400, faux)
+        # réponse interrompue ou en erreur : la question redevient à traiter
+        trace = os.path.join(self.data, "missions", d["id"], "projet", ".zakios", "missions", d["id"] + ".json")
+        os.rename(trace, trace + ".retiree")
+        self.assertFalse(lire()[question]["repondue"])
+
     def test_clarification_aucune_livraison(self):
         mid = self.start("Cas contradictoire : contradict")
         m = self.wait(mid)
@@ -561,7 +586,7 @@ class Pilote(unittest.TestCase):
     def test_decisions_reelles_intactes_et_run_tests_non_branche(self):
         self.wait(self.start())
         self.assertEqual(self._hash_decisions(), self.decisions_avant)
-        for f in glob.glob(os.path.join(REPO, "zakios", "pilote", "*.py")) + glob.glob(os.path.join(REPO, "zakios", "pilote", "static", "*")):
+        for f in glob.glob(os.path.join(REPO, "zakios", "pilote", "*.py")) + [x for x in glob.glob(os.path.join(REPO, "zakios", "pilote", "static", "*")) if os.path.isfile(x)]:
             with open(f, encoding="utf-8") as fh:
                 txt = fh.read()
             self.assertNotIn("run-tests", txt.replace("Ne branche pas run-tests", "").replace("run-tests non branché", ""), f)

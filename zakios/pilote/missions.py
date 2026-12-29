@@ -179,8 +179,11 @@ class Manager:
             raise Invalid(str(exc))
         return request.strip(), criteria
 
-    def create(self, request, criteria):
+    def create(self, request, criteria, suite_de=None):
+        """`suite_de` : mission en clarification à laquelle celle-ci répond (simple lien d'affichage, sans effet sur les agents)."""
         request, criteria = self.validate(request, criteria)
+        if suite_de is not None and (not isinstance(suite_de, str) or not self._attend_reponse(suite_de)):
+            raise Invalid("la mission d'origine n'attend pas de réponse")
         now = time.time()
         with self.lock:
             self.starts = [t for t in self.starts if now - t < 3600]
@@ -198,6 +201,8 @@ class Manager:
             shutil.copytree(self.base, os.path.join(d, "projet"))
             st = {"id": mid, "statut": "en_cours", "mode": self.mode, "cree_le": _now(), "demande": request, "criteres": criteria,
                   "evenements": [{"t": _now(), "texte": "mission créée dans un espace jetable"}]}
+            if suite_de:
+                st["suite_de"] = suite_de
             _write_json(os.path.join(d, "etat.json"), st)
             threading.Thread(target=self._run, args=(mid,), daemon=True, name="mission-" + mid).start()
         except BaseException:   # la place réservée est toujours rendue, sinon le pilote resterait « occupé » jusqu'au redémarrage
@@ -206,6 +211,13 @@ class Manager:
             shutil.rmtree(d, ignore_errors=True)
             raise
         return mid
+
+    def _attend_reponse(self, mid):
+        try:
+            tr = self._trace(self._dir(mid), mid)
+        except NotFound:
+            return False
+        return bool(tr) and tr["issue"] == "clarification_requise"
 
     # --- exécution ---------------------------------------------------------------------------------------
     def _event(self, mid, text, **extra):
@@ -336,16 +348,22 @@ class Manager:
     def lister(self, limit=30):
         """Résumés des missions (les plus récentes d'abord) : uniquement des informations déjà publiques par mission."""
         root = os.path.join(self.data, "missions")
-        rows = []
+        rows, repondues = [], set()
         for mid in os.listdir(root):
             p = os.path.join(root, mid, "etat.json")
             if not os.path.exists(p):
                 continue
             st = _load(p)
             tr = self._trace(os.path.join(root, mid), mid)
+            issue = (tr or {}).get("issue")
+            # une réponse compte tant que sa mission court ou a abouti ; interrompue ou en erreur, la question reste à traiter
+            if st.get("suite_de") and (st["statut"] == "en_cours" or issue not in (None, "erreur_technique")):
+                repondues.add(st["suite_de"])
             rows.append({"id": mid, "statut": st["statut"], "mode": st["mode"], "cree_le": st["cree_le"],
-                         "demande": st["demande"][:140], "etat_final": (tr or {}).get("issue"),
+                         "demande": st["demande"][:140], "etat_final": issue,
                          "livre": bool(st.get("livraison"))})
+        for r in rows:
+            r["repondue"] = r["id"] in repondues
         rows.sort(key=lambda r: r["cree_le"], reverse=True)
         return rows[:limit]
 
