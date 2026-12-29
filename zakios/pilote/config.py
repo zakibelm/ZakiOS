@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 class Config:
     data_dir: str
     sources_root: str
-    token: str = ""                    # ZAKIOS_PILOT_TOKEN : mot de passe (>= 8 car. avec identifiant, >= 16 sans) ; jamais journalisé
+    token: str = ""                    # ZAKIOS_PILOT_TOKEN : mot de passe (>= 8 car. avec identifiant, >= 16 sans) ; jamais journalisé ; remplacé par celui choisi dans l'interface (motdepasse.py)
     username: str = ""                 # ZAKIOS_PILOT_USERNAME : identifiant ; si défini, active le formulaire login/mdp
     simulation: bool = False           # rôles simulés : aucun appel à un modèle (affiché comme tel dans l'interface)
     model: str = "sonnet"

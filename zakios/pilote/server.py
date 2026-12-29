@@ -16,6 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+from . import motdepasse
 from .config import Config
 from .missions import Busy, Conflict, Invalid, Manager, NotFound
 from .roles import verifier_version
@@ -49,13 +50,16 @@ class Pilot:
         self.failures = {}      # adresse -> [horodatages d'échecs de connexion]
         self.lock = threading.Lock()
         self.sessions_path = os.path.join(os.path.abspath(cfg.data_dir), "sessions.json")
+        self.passe = motdepasse.MotDePasse(os.path.join(os.path.abspath(cfg.data_dir), "identifiants.json"), cfg.token)
         self._load_sessions()
 
     # --- sessions : conservées sur disque (empreintes seulement) pour survivre à un redémarrage ---------------
-    def _key(self, sid):
+    def secret(self):
+        return json.dumps([self.cfg.username, self.passe.secret()]).encode()
+
+    def _key(self, sid, secret=None):
         """Empreinte liée à l'identifiant et au mot de passe : en changer rend toutes les sessions existantes invalides."""
-        secret = json.dumps([self.cfg.username, self.cfg.token]).encode()
-        return hmac.new(secret, sid.encode(), hashlib.sha256).hexdigest()
+        return hmac.new(secret or self.secret(), sid.encode(), hashlib.sha256).hexdigest()
 
     def _load_sessions(self):
         try:
@@ -76,7 +80,7 @@ class Pilot:
         os.replace(tmp, self.sessions_path)
 
     def check_token(self, candidate):
-        return _same(candidate, self.cfg.token)
+        return self.passe.verifier(candidate)
 
     def check_credentials(self, username, token):
         if not self.cfg.username:
@@ -103,12 +107,30 @@ class Pilot:
             self.failures.setdefault(ip, []).append(now)
             return False
 
-    def new_session(self, ttl=None):
+    def change_password(self, ip, actuel, nouveau):
+        """False si le mot de passe actuel est faux (compté dans la limite d'essais). Ferme toutes les sessions."""
+        def check():
+            if not self.check_token(actuel):
+                return False
+            raison = motdepasse.refus(nouveau, actuel, self.cfg.username)
+            if raison:
+                raise Invalid(raison)
+            self.passe.changer(nouveau)
+            self.sessions = {}
+            try:
+                self._save_sessions()
+            except OSError:
+                pass          # sans effet : les empreintes restées sur disque ne correspondent plus au mot de passe
+            return True
+        return self.attempt(ip, check)
+
+    def new_session(self, ttl=None, secret=None):
+        """`secret` : celui en vigueur AVANT la vérification ; si le mot de passe change entre-temps, la session ne vaut rien."""
         sid = secrets.token_urlsafe(32)
         with self.lock:
             now = time.time()
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
-            self.sessions[self._key(sid)] = now + (ttl or self.cfg.session_ttl)
+            self.sessions[self._key(sid, secret)] = now + (ttl or self.cfg.session_ttl)
             self._save_sessions()
         return sid
 
@@ -318,11 +340,12 @@ def make_handler(pilot):
                     return self._err(403, "requête refusée (en-tête de protection absent)")
                 if path == "/api/connexion":
                     body = self._body()
+                    secret = pilot.secret()
                     if not pilot.attempt(ip, lambda: pilot.check_credentials(body.get("identifiant"), body.get("jeton"))):
                         return self._err(401, "identifiants invalides")
                     # « Se souvenir » : session longue côté serveur ; aucun mot de passe n'est conservé dans le navigateur
                     ttl = cfg.remember_ttl if body.get("souvenir") is True else cfg.session_ttl
-                    sid = pilot.new_session(ttl)
+                    sid = pilot.new_session(ttl, secret)
                     flags = "HttpOnly; SameSite=Strict; Path=/; Max-Age=%d%s" % (ttl, "; Secure" if cfg.secure_cookie else "")
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=%s; %s" % (sid, flags))])
                 if path == "/api/deconnexion":
@@ -330,6 +353,17 @@ def make_handler(pilot):
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0%s" % ("; Secure" if cfg.secure_cookie else ""))])
                 if not self._authed():
                     return self._err(401, "accès non autorisé")
+                if path == "/api/mot-de-passe":
+                    if not cfg.username:       # jeton seul : il sert aussi aux scripts et se change sur le serveur
+                        return self._err(409, "en mode jeton, l'accès se change sur le serveur")
+                    body = self._body()
+                    try:
+                        ok = pilot.change_password(ip, body.get("actuel"), body.get("nouveau"))
+                    except OSError:
+                        return self._err(500, "enregistrement impossible : le mot de passe n'a pas été changé")
+                    if not ok:
+                        return self._err(403, "mot de passe actuel incorrect")
+                    return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0%s" % ("; Secure" if cfg.secure_cookie else ""))])
                 if path == "/api/missions":
                     body = self._body()
                     mid = pilot.manager.create(body.get("demande"), body.get("criteres"))
