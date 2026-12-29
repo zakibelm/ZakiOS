@@ -11,9 +11,10 @@ ZakiOS lit les catalogues publics (aitmpl / davila7/claude-code-templates), les 
 
 | Élément | Chiffre |
 |---|---|
-| Composants indexés | 3 327 (aitmpl 1 809, Socle 1 518) |
+| Composants indexés | 3 333 (aitmpl 1 809, Socle 1 518, propres à ZakiOS 6) |
 | aitmpl par type | 916 skills, 421 agents, 348 commandes, 70 hooks, 45 mods, 9 agents intégrés à des skills |
 | Socle par type | 261 skills, 522 agents (+3 intégrés à des skills), 435 commandes, 47 hooks, 246 plugins, 4 modules de framework (détail dans `catalog/build_report.json`) |
+| Composants propres | 6 : 3 agents, 1 skill, 1 commande, 1 socle |
 | Composants aitmpl évalués | 1 809 : 140 équivalences candidates, 69 chevauchements partiels, 53 chevauchements inter-couches, 1 432 nouveautés à examiner, 115 audits par comportement (hooks, mods) |
 | Fichiers au YAML invalide | 14, signalés dans `build_report.json` (pas masqués) |
 | Comparaison avec ZAKI OS | **absente** : tous les résultats portent « comparaison ZAKI OS manquante » |
@@ -28,7 +29,10 @@ pip install -r requirements.txt            # PyYAML
 # cloner les sources aux commits de sources.json sous ./sources/<owner>/<repo>
 python3 -m zakios build                    # génère catalog/ (registry.json, crosswalk.csv, build_report.json)
 python3 -m zakios verify                   # revalide un catalogue existant
-python3 -m unittest discover -s tests -t . # 270 tests
+python3 -m unittest discover -s tests -t . # suite de tests
+
+# tests navigateur (sinon ignorés), exigés par la CI :
+pip install -r requirements-dev.txt && python3 -m playwright install chromium
 ```
 
 Le moteur refuse de construire si une source obligatoire manque, si son commit diffère du manifeste (40 caractères exigés) ou si le dépôt a des modifications locales. `--allow-dirty` donne un build **expérimental** (`build_mode: experimental_dirty`), à ne pas présenter comme une reconstruction exacte. Un verrou empêche deux générations simultanées. La génération se fait dans un dossier temporaire unique, est validée, puis remplace `catalog/` par un échange atomique : un lecteur voit toujours soit l'ancien, soit le nouveau catalogue. `verify` lit les trois fichiers d'une même génération, puis recalcule le CSV, les comptes et les références à partir du registre. La génération précédente est gardée dans `catalog.prev`.
@@ -43,7 +47,7 @@ ZakiOS/
 ├── decisions/              validated.json (décisions), licenses.json (licences vérifiées), annotations.json (dépendances, conflits, compatibilité)
 ├── catalog/                registre généré (ne pas éditer à la main)
 ├── zakios/                 moteur : parse, classify, policy, scan, similarity, build
-├── tests/                  270 tests, sur de petits dépôts git créés à la volée
+├── tests/                  tests, sur de petits dépôts git créés à la volée
 ├── docs/                   méthodologie, catalogue, architecture, activation, revues de lots, feuille de route, audits
 └── archive/pre-audit-a29d2df/   ancien catalogue et scripts, gardés pour l'historique seulement
 ```

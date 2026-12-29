@@ -309,10 +309,19 @@ class Pilote(unittest.TestCase):
         self.assertIn("python3-yaml", d)
         self.assertIn("safe.directory /srv/sources/zakibelm/ZakiOS", d)
         self.assertNotRegex(d, r"safe\.directory\s+['\"]?\*")      # jamais « * »
+        # PINNED_COMMIT vide (défaut du compose) : repli sur le commit de sources.json, jamais `git checkout ""`
+        self.assertIn("${PINNED_COMMIT:-$(python3 -c", d)
+        self.assertNotIn('checkout "$PINNED_COMMIT"', d)
         with open(os.path.join(REPO, ".dockerignore")) as fh:
             ign = fh.read().split()
         for motif in (".git", "*.env", "**/pilote.env"):
             self.assertIn(motif, ign)
+
+    def test_readme_annonce_le_total_du_catalogue(self):
+        with open(os.path.join(REPO, "catalog", "build_report.json"), encoding="utf-8") as fh:
+            total = sum(json.load(fh)["counts_by_type"].values())
+        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as fh:
+            self.assertIn("| Composants indexés | %s (" % format(total, ",").replace(",", " "), fh.read())
 
     def test_veille_outils_importee_sans_rien_valider(self):
         self.assertEqual(self.req("GET", "/api/veille", auth=False)[0], 401)

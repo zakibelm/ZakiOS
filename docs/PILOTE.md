@@ -19,7 +19,10 @@ Placer le pilote derrière un proxy HTTPS (et `ZAKIOS_PILOT_SECURE_COOKIE=1`).
 
 ## Garde-fous
 
-- Accès : jeton (cookie HttpOnly/SameSite=Strict ou `Authorization: Bearer`), 5 échecs de connexion → blocage 10 min,
+- Lecture confinée : `claude` reçoit `blockReadsOutsideWorkingDirectories` (Claude Code ≥ 2.1.257, vérifié au démarrage) et un
+  environnement réduit, sans le jeton du pilote ; une lecture hors projet aboutie arrête la mission (« confinement »).
+- Accès : jeton (cookie HttpOnly/SameSite=Strict, ou `Authorization: Bearer` en mode jeton seul), 5 échecs par adresse, toutes
+  voies confondues → blocage 10 min ; changer l'identifiant ou le mot de passe ferme toutes les sessions,
   en-tête `X-Zakios-Pilote: 1` exigé sur tout POST (anti-CSRF), CSP sans script en ligne, corps ≤ 16 Ko.
 - Isolation : chaque mission s'exécute dans une copie jetable d'un projet d'exemple ; rôles installés par le moteur avec
   des décisions/licences **locales au pilote** (« PILOTE (non réel) ») ; `decisions/*.json` et licences réelles ne sont

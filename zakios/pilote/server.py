@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +18,7 @@ from urllib.parse import urlparse
 
 from .config import Config
 from .missions import Busy, Conflict, Invalid, Manager, NotFound
+from .roles import verifier_version
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -25,6 +27,17 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'se
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 MID = r"(p-[0-9a-f]{10})"
+SOCKET_TIMEOUT = 15        # s sans donnée reçue avant de fermer la connexion
+MAX_CONNECTIONS = 64       # connexions traitées en même temps (les suivantes sont fermées)
+
+
+class TropDEssais(Exception):
+    pass
+
+
+def _same(a, b):
+    """Comparaison à temps constant ; accepte tout texte, même un caractère Unicode incomplet."""
+    return isinstance(a, str) and hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
 
 
 class Pilot:
@@ -32,16 +45,17 @@ class Pilot:
         cfg.validate()
         self.cfg = cfg
         self.manager = manager or Manager(cfg)
-        self.sessions = {}      # empreinte sha256 de l'id de session -> expiration (l'id lui-même n'est jamais stocké)
+        self.sessions = {}      # empreinte HMAC de l'id de session -> expiration (l'id lui-même n'est jamais stocké)
         self.failures = {}      # adresse -> [horodatages d'échecs de connexion]
-        self.lock = __import__("threading").Lock()
+        self.lock = threading.Lock()
         self.sessions_path = os.path.join(os.path.abspath(cfg.data_dir), "sessions.json")
         self._load_sessions()
 
     # --- sessions : conservées sur disque (empreintes seulement) pour survivre à un redémarrage ---------------
-    @staticmethod
-    def _key(sid):
-        return hashlib.sha256(sid.encode()).hexdigest()
+    def _key(self, sid):
+        """Empreinte liée à l'identifiant et au mot de passe : en changer rend toutes les sessions existantes invalides."""
+        secret = json.dumps([self.cfg.username, self.cfg.token]).encode()
+        return hmac.new(secret, sid.encode(), hashlib.sha256).hexdigest()
 
     def _load_sessions(self):
         try:
@@ -62,13 +76,32 @@ class Pilot:
         os.replace(tmp, self.sessions_path)
 
     def check_token(self, candidate):
-        return isinstance(candidate, str) and hmac.compare_digest(candidate.encode(), self.cfg.token.encode())
+        return _same(candidate, self.cfg.token)
 
     def check_credentials(self, username, token):
         if not self.cfg.username:
             return self.check_token(token)
-        return (isinstance(username, str) and hmac.compare_digest(username.encode(), self.cfg.username.encode()) and
-                isinstance(token, str) and hmac.compare_digest(token.encode(), self.cfg.token.encode()))
+        ok_user, ok_token = _same(username, self.cfg.username), self.check_token(token)
+        return ok_user and ok_token
+
+    def attempt(self, ip, check):
+        """Seule voie pour essayer un secret : limite, vérification et comptage sous le même verrou, donc des essais
+        simultanés ne peuvent pas dépasser la limite. TropDEssais si la limite est atteinte (même avec le bon secret)."""
+        try:
+            net = ipaddress.ip_address(ip)
+            if net.version == 6:       # un visiteur IPv6 dispose en général de tout un /64
+                ip = str(ipaddress.ip_network((net, 64), strict=False))
+        except ValueError:
+            pass
+        with self.lock:
+            now = time.time()
+            self.failures = {k: r for k, v in self.failures.items() if (r := [t for t in v if now - t < 600])}
+            if len(self.failures.get(ip, [])) >= self.cfg.login_failures_max:
+                raise TropDEssais()
+            if check():
+                return True
+            self.failures.setdefault(ip, []).append(now)
+            return False
 
     def new_session(self, ttl=None):
         sid = secrets.token_urlsafe(32)
@@ -89,16 +122,6 @@ class Pilot:
         with self.lock:
             if self.sessions.pop(self._key(sid), None) is not None:
                 self._save_sessions()
-
-    def too_many_failures(self, ip):
-        with self.lock:
-            now = time.time()
-            self.failures[ip] = [t for t in self.failures.get(ip, []) if now - t < 600]
-            return len(self.failures[ip]) >= self.cfg.login_failures_max
-
-    def note_failure(self, ip):
-        with self.lock:
-            self.failures.setdefault(ip, []).append(time.time())
 
 
 def bibliotheque():
@@ -128,6 +151,7 @@ def make_handler(pilot):
     class H(BaseHTTPRequestHandler):
         server_version = "ZakiOSPilote"
         sys_version = ""
+        timeout = SOCKET_TIMEOUT
 
         def log_message(self, fmt, *args):  # pas de journalisation des URL (pas de jeton dans les journaux)
             pass
@@ -174,19 +198,29 @@ def make_handler(pilot):
             return m.group(1) if m else None
 
         def _authed(self):
-            auth = self.headers.get("Authorization", "")
-            if auth.startswith("Bearer ") and pilot.check_token(auth[7:]):
+            """Cookie de session, sinon Bearer (mode jeton seul : avec un identifiant, il le contournerait). Le Bearer passe
+            par la même limite d'essais que le formulaire."""
+            if pilot.session_ok(self._cookie()):
                 return True
-            return pilot.session_ok(self._cookie())
+            auth = self.headers.get("Authorization", "")
+            if cfg.username or not auth.startswith("Bearer "):
+                return False
+            return pilot.attempt(self._client_ip(), lambda: pilot.check_token(auth[7:]))
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            raw = (self.headers.get("Content-Length") or "0").strip()
+            if not re.fullmatch(r"[0-9]{1,12}", raw):      # « -1 » ferait lire sans limite
+                raise Invalid("Content-Length invalide")
+            n = int(raw)
             if n > cfg.max_body_bytes:
                 raise Invalid("corps de requête trop grand")
             try:
-                return json.loads(self.rfile.read(n) or b"{}")
-            except ValueError:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, RecursionError):
                 raise Invalid("JSON invalide")
+            if not isinstance(body, dict):
+                raise Invalid("objet JSON attendu")
+            return body
 
         def _csrf_ok(self):
             if self.headers.get("X-Zakios-Pilote") != "1":
@@ -244,6 +278,8 @@ def make_handler(pilot):
                     text = pilot.manager.plan(mid, tour) if what == "plan" else pilot.manager.review(mid, tour)
                     return self._json(200, {"tour": tour, "texte": text})
                 return self._err(404, "introuvable")
+            except TropDEssais:
+                return self._err(429, "trop d'essais ; réessayez plus tard")
             except NotFound:
                 return self._err(404, "introuvable")
             except Invalid as exc:
@@ -281,11 +317,8 @@ def make_handler(pilot):
                 if not self._csrf_ok():
                     return self._err(403, "requête refusée (en-tête de protection absent)")
                 if path == "/api/connexion":
-                    if pilot.too_many_failures(ip):
-                        return self._err(429, "trop d'essais ; réessayez plus tard")
                     body = self._body()
-                    if not pilot.check_credentials(body.get("identifiant"), body.get("jeton")):
-                        pilot.note_failure(ip)
+                    if not pilot.attempt(ip, lambda: pilot.check_credentials(body.get("identifiant"), body.get("jeton"))):
                         return self._err(401, "identifiants invalides")
                     # « Se souvenir » : session longue côté serveur ; aucun mot de passe n'est conservé dans le navigateur
                     ttl = cfg.remember_ttl if body.get("souvenir") is True else cfg.session_ttl
@@ -308,6 +341,8 @@ def make_handler(pilot):
                         raise Invalid("empreinte de livraison manquante")
                     return self._json(200, pilot.manager.confirm(m.group(1), body["delivery_sha256"]))
                 return self._err(404, "introuvable")
+            except TropDEssais:
+                return self._err(429, "trop d'essais ; réessayez plus tard")
             except Invalid as exc:
                 return self._err(400, str(exc))
             except Busy as exc:
@@ -320,10 +355,33 @@ def make_handler(pilot):
     return H
 
 
+class Serveur(ThreadingHTTPServer):
+    """Nombre de connexions simultanées borné : au-delà, la connexion est fermée au lieu de créer un fil de plus."""
+    daemon_threads = True
+
+    def __init__(self, *args):
+        self.places = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        if not self.places.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.places.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.places.release()
+
+
 def serve(cfg, manager=None):
     pilot = Pilot(cfg, manager)
-    httpd = ThreadingHTTPServer((cfg.host, cfg.port), make_handler(pilot))
-    httpd.daemon_threads = True
+    httpd = Serveur((cfg.host, cfg.port), make_handler(pilot))
     return httpd, pilot
 
 
@@ -344,6 +402,8 @@ def main(argv=None):
     cfg = Config.from_env(**over)
     if a.simulation:
         cfg.simulation = True
+    if not cfg.simulation:
+        verifier_version(cfg.claude_bin)
     httpd, pilot = serve(cfg)
     print("Pilote ZakiOS (%s) sur http://%s:%d — accès par jeton" % (pilot.manager.mode, cfg.host, cfg.port), flush=True)
     httpd.serve_forever()

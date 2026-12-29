@@ -5,7 +5,9 @@ import multiprocessing
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 from zakios import deliver
 from zakios.deliver import DeliveryError, preview, save_plan
@@ -151,6 +153,30 @@ class DeliverTests(unittest.TestCase):
             with self.assertRaises(DeliveryError):
                 save_plan(p, PATH, PLAN, dsha(PATH, PLAN))
             self.assertEqual(rd(target), "intact\n")
+            self.assertEqual(os.listdir(outside), [])
+
+    def test_parent_directory_created_meanwhile_is_not_a_conflict(self):
+        """Un autre processus crée le dossier entre notre ouverture et notre mkdir : la livraison aboutit quand même ;
+        si c'est un lien symbolique qui apparaît, elle est refusée."""
+        real = os.mkdir
+
+        def raced(path, *args, **kwargs):
+            real(path, *args, **kwargs)
+            return real(path, *args, **kwargs)   # FileExistsError, comme pour le perdant de la course
+        with Workdir() as wd:
+            p = project(wd)
+            with mock.patch("os.mkdir", raced):
+                result = save_plan(p, PATH, PLAN, dsha(PATH, PLAN))
+            self.assertEqual(result["status"], "enregistre")
+            self.assertTrue(os.path.exists(os.path.join(p, result["trace"])))
+        with Workdir() as wd, tempfile.TemporaryDirectory() as outside:
+            p = project(wd)
+
+            def linked(path, *args, **kwargs):
+                os.symlink(outside, path, dir_fd=kwargs["dir_fd"])
+                return real(path, *args, **kwargs)
+            with mock.patch("os.mkdir", linked), self.assertRaises(DeliveryError):
+                save_plan(p, PATH, PLAN, dsha(PATH, PLAN))
             self.assertEqual(os.listdir(outside), [])
 
     def test_concurrent_creations_with_different_content_one_wins(self):

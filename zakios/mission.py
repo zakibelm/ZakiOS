@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 
 from . import deliver, outils
 from .activate import Root, UnsafePath
@@ -57,6 +58,16 @@ def _sha(data):
     if isinstance(data, str):
         data = data.encode("utf-8")
     return hashlib.sha256(data).hexdigest()
+
+
+def _squeeze(text):
+    """Lettres et chiffres seulement, sans accents, en majuscules : la mise en forme ne peut pas masquer un signal."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text).upper() if c.isalnum())
+
+
+def plan_not_ready(plan):
+    """Le plan porte le signal RT-01, quels que soient l'apostrophe, les accents, la casse, les espaces ou le Markdown."""
+    return _squeeze(_PLAN_NOT_READY) in _squeeze(plan)
 
 
 def criterion_id(criterion):
@@ -186,7 +197,7 @@ def parse_review_full(text, criteria=None, plan_sha=None, plan_text=None):
             raise TechnicalError("revue incohérente : ACCEPTE malgré une clarification requise")
         if not_covered:
             raise TechnicalError("revue incohérente : ACCEPTE malgré un critère abandonné ou non couvert (%s)" % ", ".join(not_covered))
-        if plan_text is not None and _PLAN_NOT_READY in plan_text:
+        if plan_text is not None and plan_not_ready(plan_text):
             raise TechnicalError("revue incohérente RT-01 : ACCEPTE sur un plan portant le signal « non prêt à exécuter »")
     elif verdict == "A_CORRIGER":
         if clarif:

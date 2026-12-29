@@ -168,6 +168,10 @@ class Manager:
         for x in criteria:
             if not isinstance(x, str) or not x.strip() or len(x) > c.max_criterion_chars:
                 raise Invalid("critère vide ou trop long (max %d caractères)" % c.max_criterion_chars)
+        try:
+            "".join([request] + criteria).encode("utf-8")
+        except UnicodeEncodeError:
+            raise Invalid("texte invalide (caractère Unicode incomplet)")
         criteria = [x.strip() for x in criteria]
         try:
             mission.validate_criteria(criteria)  # règles d'identifiants : celles du coordinateur
@@ -188,13 +192,19 @@ class Manager:
             self.starts.append(now)
         mid = "p-" + secrets.token_hex(5)
         d = os.path.join(self.data, "missions", mid)
-        os.makedirs(os.path.join(d, "journaux"))
-        os.makedirs(os.path.join(d, "sorties"))
-        shutil.copytree(self.base, os.path.join(d, "projet"))
-        st = {"id": mid, "statut": "en_cours", "mode": self.mode, "cree_le": _now(), "demande": request, "criteres": criteria,
-              "evenements": [{"t": _now(), "texte": "mission créée dans un espace jetable"}]}
-        _write_json(os.path.join(d, "etat.json"), st)
-        threading.Thread(target=self._run, args=(mid,), daemon=True, name="mission-" + mid).start()
+        try:
+            os.makedirs(os.path.join(d, "journaux"))
+            os.makedirs(os.path.join(d, "sorties"))
+            shutil.copytree(self.base, os.path.join(d, "projet"))
+            st = {"id": mid, "statut": "en_cours", "mode": self.mode, "cree_le": _now(), "demande": request, "criteres": criteria,
+                  "evenements": [{"t": _now(), "texte": "mission créée dans un espace jetable"}]}
+            _write_json(os.path.join(d, "etat.json"), st)
+            threading.Thread(target=self._run, args=(mid,), daemon=True, name="mission-" + mid).start()
+        except BaseException:   # la place réservée est toujours rendue, sinon le pilote resterait « occupé » jusqu'au redémarrage
+            with self.lock:
+                self.running -= 1
+            shutil.rmtree(d, ignore_errors=True)
+            raise
         return mid
 
     # --- exécution ---------------------------------------------------------------------------------------
