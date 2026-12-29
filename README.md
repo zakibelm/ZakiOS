@@ -52,6 +52,10 @@ ZakiOS/
 
 `plan` (aperçu sans écriture), `apply` (installation tout ou rien, réexécutable) et `rollback` installent des composants validés dans `.claude/` d'un projet Linux. Rien n'est installable tant qu'un humain n'a pas validé la décision et la licence : aujourd'hui, aucun composant réel. Détails et garanties : `docs/ACTIVATION.md`.
 
+## Utiliser Claude Code au quotidien
+
+Les 7 commandes à connaître, avec un exemple de prompt pour chacune : `docs/COMMANDES.md`.
+
 ## Règles
 
 - Les sources ne sont jamais modifiées.
