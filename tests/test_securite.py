@@ -164,6 +164,62 @@ class Acces(unittest.TestCase):
         self.demarrer(token="nouveau-mot-de-passe")
         self.assertEqual(self.req("GET", "/api/etat", **ck)[0], 401)
 
+    def changer(self, ck, actuel=PASSE, nouveau="nouveau-passe-solide"):
+        return self.req("POST", "/api/mot-de-passe", {"actuel": actuel, "nouveau": nouveau}, **ck)[0]
+
+    def entrer(self, jeton):
+        return self.req("POST", "/api/connexion", {"identifiant": "zaki", "jeton": jeton})[0]
+
+    def test_changer_le_mot_de_passe_dans_l_interface(self):
+        ck, autre = self.connexion(), self.connexion()
+        self.assertEqual(self.changer({}), 401)                                   # session exigée
+        self.assertEqual(self.changer(ck, actuel="faux"), 403)
+        for n in ("court", "x" * 201, "\ud800" * 12, None, ["x"] * 12):
+            self.assertEqual(self.changer(ck, nouveau=n), 400)
+        self.assertEqual(self.changer(ck, nouveau=PASSE), 400)
+        self.assertEqual(self.changer(dict(ck, Origin="https://mal.example")), 403)
+        self.assertEqual(self.req("GET", "/api/etat", **ck)[0], 200)              # rien n'a encore changé
+        self.assertEqual(self.changer(ck), 200)
+        for c in (ck, autre):
+            self.assertEqual(self.req("GET", "/api/etat", **c)[0], 401)
+        self.assertEqual((self.entrer(PASSE), self.entrer("nouveau-passe-solide")), (401, 200))
+        chemin = os.path.join(self.tmp, "d", "identifiants.json")
+        with open(chemin) as fh:
+            contenu = fh.read()
+        self.assertNotIn("nouveau-passe-solide", contenu)
+        self.assertNotIn(PASSE, contenu)
+        self.assertEqual(os.stat(chemin).st_mode & 0o777, 0o600)
+        self.demarrer()                                                           # le changement survit au redémarrage
+        self.assertEqual((self.entrer(PASSE), self.entrer("nouveau-passe-solide")), (401, 200))
+        self.demarrer(token="remis-par-le-serveur")                               # mot de passe oublié : l'environnement reprend la main
+        self.assertEqual((self.entrer("nouveau-passe-solide"), self.entrer("remis-par-le-serveur")), (401, 200))
+
+    def test_essais_du_mot_de_passe_actuel_bornes(self):
+        ck = self.connexion()
+        self.assertEqual([self.changer(ck, actuel="faux%d" % i) for i in range(6)], [403] * 5 + [429])
+        self.assertEqual(self.changer(ck), 429)
+
+    def test_echec_d_ecriture_ne_change_rien(self):
+        ck = self.connexion()
+        with mock.patch("zakios.pilote.motdepasse.os.replace", side_effect=OSError("disque plein")):
+            self.assertEqual(self.changer(ck), 500)
+        self.assertEqual(self.req("GET", "/api/etat", **ck)[0], 200)
+        self.assertEqual(self.entrer(PASSE), 200)
+
+    def test_session_issue_d_un_ancien_mot_de_passe_sans_valeur(self):
+        avant = self.pilot.secret()
+        self.pilot.passe.changer("nouveau-passe-solide")
+        self.assertFalse(self.pilot.session_ok(self.pilot.new_session(60, avant)))
+
+    def test_fichier_d_identifiants_abime_refuse_le_demarrage(self):
+        with open(os.path.join(self.tmp, "d", "identifiants.json"), "w") as fh:
+            fh.write("{}")
+        self.assertRaises(SystemExit, self.demarrer)
+
+    def test_mode_jeton_seul_sans_changement(self):
+        self.demarrer(username="", token="jeton-seul-0123456789")
+        self.assertEqual(self.changer({"Authorization": "Bearer jeton-seul-0123456789"}, actuel="jeton-seul-0123456789"), 409)
+
     def test_corps_invalides_refuses_proprement(self):
         for longueur in (b"-1", b"abc", b"+5", b"99999999"):
             self.assertIn(b" 400 ", self.brut(longueur).recv(100))

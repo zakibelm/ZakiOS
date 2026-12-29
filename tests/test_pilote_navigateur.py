@@ -97,6 +97,43 @@ class Navigateur(unittest.TestCase):
         pg.wait_for_selector("#m-bandeau", timeout=60000)
         return pg.inner_text("#m-id")
 
+    def test_changer_le_mot_de_passe(self):
+        cfg = Config(data_dir=os.path.join(self.tmp, "passe"), sources_root=self.tmp, token="ancien-passe", username="zaki", simulation=True, port=0)
+        httpd, _ = serve(cfg, Manager(cfg, base=os.path.join(self.tmp, "base"), components={}))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        c = self.browser.new_context(viewport={"width": 390, "height": 800})
+        self.addCleanup(c.close)
+        pg = c.new_page()
+        pg.goto("http://127.0.0.1:%d/" % httpd.server_address[1])
+
+        def connecter(passe):
+            pg.fill("#identifiant", "zaki")
+            pg.fill("#jeton", passe)
+            pg.click("#form-connexion button")
+        pg.wait_for_selector("#form-connexion")
+        self.assertFalse(pg.is_visible("#lien-compte"))
+        connecter("ancien-passe")
+        pg.click("#lien-compte")
+        pg.fill("#passe-actuel", "ancien-passe")
+        pg.fill("#passe-nouveau", "nouveau-passe-solide")
+        pg.fill("#passe-confirme", "autre-passe-solide")
+        pg.click("#form-passe button")
+        self.assertIn("différents", pg.inner_text("#erreur-passe"))
+        pg.fill("#passe-confirme", "nouveau-passe-solide")
+        self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), 390)
+        if os.environ.get("ZAKIOS_CAPTURE"):
+            pg.wait_for_timeout(600)
+            pg.screenshot(path=os.environ["ZAKIOS_CAPTURE"], full_page=True)
+        pg.click("#form-passe button")
+        pg.wait_for_selector("#info-connexion")
+        self.assertFalse(pg.is_visible("#lien-compte"))
+        connecter("ancien-passe")
+        pg.wait_for_selector("#form-connexion .err:not(:empty)")
+        connecter("nouveau-passe-solide")
+        pg.wait_for_selector("text=Dernières missions")
+
     # --- parcours -----------------------------------------------------------------------------------------
     def test_mauvais_jeton_puis_acceptee_apercu_confirmation_double_clic(self):
         c = self.browser.new_context()

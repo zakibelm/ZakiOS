@@ -78,7 +78,7 @@ dialog{max-width:min(860px,94vw);width:100%;border:1px solid var(--line);border-
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.sidebar,.skip{display:none}.main-shell{margin:0;width:100%}}
 .scroll{overflow-x:auto}
-#logout{margin-left:12px}
+#logout{margin-left:12px}#lien-compte[hidden]{display:none}#lien-compte{margin-left:auto}
 
 /* utilitaires (remplacent les styles en ligne, interdits par la CSP style-src 'self') */
 .u-bl-info{border-left:4px solid var(--info)}.u-bl-ok{border-left:4px solid var(--ok)}.u-ok-dot{color:var(--ok);margin-right:6px}
