@@ -52,21 +52,24 @@ Vérifier : `docker exec zakios-pilote python3 -m zakios.pilote.courriel`. Le li
 toutes les sessions. Au plus 3 demandes par heure et par adresse IP, 6 au total. Qui lit cette boîte peut entrer dans le pilote :
 protégez-la par une validation en deux étapes.
 
-## Interface (habillage issu de ZakiOS_Frontend.zip)
+## Interface
 
-Le design du zip (barre latérale sombre, surfaces neutres, accent vert, roue PDCA) habille le vrai pilote ; ses données de
-démonstration et ses « livraisons » dans le navigateur ont été supprimées. Le coordinateur reste la seule autorité pour les
-verdicts et la livraison : le navigateur n'active « Confirmer » que si le serveur le déclare possible.
+Fond ivoire, texte presque noir, un seul accent bleu ; le vert est réservé à ACCEPTÉ. Sur téléphone, menu et décision restent
+en bas de l'écran. Le coordinateur reste la seule autorité pour les verdicts et la livraison : le navigateur n'active
+« Confirmer » que si le serveur le déclare possible.
 
+- Accueil : d'abord ce qui attend la personne (questions à répondre, plans acceptés à enregistrer), puis la saisie, puis la
+  liste. Une question quitte cette file quand une mission lui répond (`suite_de`), et y revient si cette mission échoue.
+- Un chargement raté se dit (« Chargement impossible », « Réessayer ») ; il ne ressemble jamais à une liste vide.
 - Pages : vue d'ensemble, atelier de mission (saisie, suivi, plans, revues, aperçu exact, confirmation, preuves de la
   mission), preuves **par campagne** (`/api/campagnes`, généré par `scripts/generer_campagnes.py` depuis les preuves ;
   C3 et son échec conservés ; aucun taux agrégé), bibliothèque (rôles et socle lus dans le dépôt, lecture seule).
-- Verdicts distincts avec icône + texte + couleur : ✔ ACCEPTÉ, ↻ À CORRIGER, ? CLARIFICATION REQUISE ; issues : ■ PLAFOND
-  ATTEINT, ⚠ ERREUR TECHNIQUE. Erreurs techniques et écarts comportementaux toujours affichés (ou « aucun »).
-- Aucune dépendance externe : police système, GSAP 3.12.5 embarqué (licence GreenSock standard), CSP sans script ni style
-  en ligne. Animations discrètes, désactivées par `prefers-reduced-motion`.
-- Différences volontaires avec le zip : tailles de texte relevées (le zip descendait à 7–11 px), thème clair conservé,
-  Google Fonts retirées, page « Bibliothèque » alimentée par le dépôt et non par un `data.json` figé à un autre commit.
+- Verdicts distincts avec icône + texte + couleur : ACCEPTÉ, À CORRIGER, CLARIFICATION REQUISE ; issues : PLAFOND ATTEINT,
+  ERREUR TECHNIQUE. Erreurs techniques et écarts comportementaux toujours affichés (ou « aucun »).
+- Aucune dépendance externe : polices Familjen Grotesk et Atkinson Hyperlegible Next hébergées ici (licence OFL jointe dans
+  `static/polices/`), GSAP 3.12.5 embarqué (licence GreenSock standard), CSP sans script ni style en ligne.
+- Une animation principale : le plan passe du rédacteur au relecteur, puis au verdict, selon les états du serveur. Désactivée
+  par `prefers-reduced-motion`.
 
 ## Preuves
 

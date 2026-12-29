@@ -210,7 +210,7 @@ class Navigateur(unittest.TestCase):
         self.assertFalse(pg.locator("#confirmer").is_disabled())
         pg.locator("#confirmer").dblclick()                               # double clic réel
         pg.wait_for_selector("#m-enregistre")
-        self.assertIn("enregistre", pg.inner_text("#m-enregistre"))
+        self.assertIn("Enregistré", pg.inner_text("#m-enregistre"))
         d = os.path.join(self.cfg.data_dir, "missions", mid, "projet")
         fichiers = [os.path.join(dp, f) for dp, _, fs in os.walk(d) for f in fs if dp.endswith(os.path.join("docs", "plans"))]
         self.assertEqual(len(fichiers), 1)
@@ -309,6 +309,37 @@ class Navigateur(unittest.TestCase):
         self.assertEqual(etat["criteres"], self.mgr.get(premiere)["criteres"])
         self.assertEqual(self.erreurs, [])
 
+    def test_question_repondue_quitte_les_missions_en_attente(self):
+        pg = self.page()
+        premiere = self.lancer(pg, "Critères contradictoires")
+        pg.goto(self.url + "#/")
+        pg.wait_for_selector('.a-vous a[href="#/mission/%s"]' % premiere)
+        self.mgr.create("Planifie la correction", self.mgr.get(premiere)["criteres"], premiere)
+        pg.reload()
+        pg.wait_for_selector("text=Répondue")
+        self.assertEqual(pg.locator('.a-vous a[href="#/mission/%s"]' % premiere).count(), 0)
+
+    def test_coupure_reseau_au_lancement_le_dit_et_rend_le_bouton(self):
+        pg = self.page()
+        pg.goto(self.url + "#/mission")
+        pg.fill("#demande", "Planifie la correction")
+        pg.fill("#criteres", "C1 remise")
+        pg.route("**/api/missions", lambda r: r.abort())
+        pg.click("#lancer")
+        pg.wait_for_selector("#erreur-mission:has-text('ne répond pas')")
+        self.assertTrue(pg.is_enabled("#lancer"))
+        self.assertEqual(pg.input_value("#demande"), "Planifie la correction")
+
+    def test_liste_en_echec_ne_dit_jamais_aucune_mission(self):
+        pg = self.page()
+        pg.route("**/api/missions", lambda r: r.fulfill(status=500, body="{}"))
+        pg.reload()
+        pg.wait_for_selector("text=Chargement impossible")
+        self.assertNotIn("Aucune mission", pg.inner_text("#main"))
+        pg.unroute("**/api/missions")
+        pg.click("text=Réessayer")
+        pg.wait_for_selector("text=Chargement impossible", state="detached")
+
     def test_bibliotheque_recherche_sans_resultat_le_dit(self):
         pg = self.page()
         pg.goto(self.url + "#/bibliotheque")
@@ -398,9 +429,9 @@ class Navigateur(unittest.TestCase):
 
     def test_mouvement_reduit_desactive_les_animations(self):
         pg = self.page(1440, 900, reduced_motion="reduce")
-        self.assertEqual(pg.evaluate("getComputedStyle(document.querySelector('.ring')).animationName"), "none")
+        self.assertEqual(pg.evaluate("getComputedStyle(document.querySelector('.topbar')).animationName"), "none")
         pg2 = self.page(1440, 900, reduced_motion="no-preference")
-        self.assertNotEqual(pg2.evaluate("getComputedStyle(document.querySelector('.ring')).animationName"), "none")
+        self.assertNotEqual(pg2.evaluate("getComputedStyle(document.querySelector('.topbar')).animationName"), "none")
 
     def test_contrastes_wcag_aa(self):
         pg = self.page(1440, 900)

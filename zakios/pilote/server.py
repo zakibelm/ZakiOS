@@ -23,8 +23,9 @@ from .roles import verifier_version
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "gsap.min.js": "text/javascript; charset=utf-8"}
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
+TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "gsap.min.js": "text/javascript; charset=utf-8",
+         "polices/familjen-grotesk.woff2": "font/woff2", "polices/atkinson-hyperlegible-next.woff2": "font/woff2"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
 MID = r"(p-[0-9a-f]{10})"
@@ -306,7 +307,7 @@ def make_handler(pilot):
             try:
                 if path in ("/", "/index.html"):
                     return self._static("index.html")
-                if path in ("/app.js", "/style.css", "/gsap.min.js"):
+                if path != "/index.html" and path[1:] in TYPES:      # liste fermée : aucun autre fichier du dossier n'est servi
                     return self._static(path[1:])
                 if path == "/api/sante":
                     # sonde publique : le mode d'exécution n'est révélé qu'aux sessions connectées
@@ -428,7 +429,7 @@ def make_handler(pilot):
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0%s" % ("; Secure" if cfg.secure_cookie else ""))])
                 if path == "/api/missions":
                     body = self._body()
-                    mid = pilot.manager.create(body.get("demande"), body.get("criteres"))
+                    mid = pilot.manager.create(body.get("demande"), body.get("criteres"), body.get("suite_de"))
                     return self._json(202, {"id": mid})
                 m = re.fullmatch(r"/api/missions/%s/confirmer" % MID, path)
                 if m:
