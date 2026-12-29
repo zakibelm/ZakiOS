@@ -2,7 +2,8 @@
 
 Prouve l'interface : affichage distinct des verdicts, aperçu exact, confirmation, double clic, refus d'écrasement, absence
 de livraison hors acceptation, écrans 390/820/1440 px, clavier, focus, mouvement réduit, contrastes. Le même parcours avec
-de VRAIS agents est dans scripts/essai_pilote_reel.py. Ignoré si Playwright/Chromium est absent."""
+de VRAIS agents est dans scripts/essai_pilote_reel.py. Ignoré si Playwright/Chromium est absent, sauf avec
+ZAKIOS_EXIGER_NAVIGATEUR=1 (CI) : l'absence devient alors un échec."""
 import json
 import os
 import shutil
@@ -13,6 +14,8 @@ import unittest
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:  # pragma: no cover
+    if os.environ.get("ZAKIOS_EXIGER_NAVIGATEUR") == "1":
+        raise
     sync_playwright = None
 
 from zakios.pilote.config import Config
@@ -59,6 +62,8 @@ class Navigateur(unittest.TestCase):
         except Exception as exc:  # pragma: no cover
             cls.pw.stop()
             cls.httpd.shutdown()
+            if os.environ.get("ZAKIOS_EXIGER_NAVIGATEUR") == "1":
+                raise
             raise unittest.SkipTest("Chromium indisponible : %s" % exc)
 
     @classmethod

@@ -7,10 +7,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 WORKDIR /app
 COPY . /app/ZakiOS
 # Le moteur attend le dépôt zakibelm/ZakiOS au commit épinglé dans sources.json sous <sources-root>/zakibelm/ZakiOS
-ARG PINNED_COMMIT
-RUN mkdir -p /srv/sources/zakibelm \
+# PINNED_COMMIT vide ou absent : on lit ce commit dans le sources.json copié ci-dessus.
+ARG PINNED_COMMIT=
+RUN set -e; \
+    commit="${PINNED_COMMIT:-$(python3 -c "import json;print(next(s['commit'] for s in json.load(open('/app/ZakiOS/sources.json'))['sources'] if s['repo']=='zakibelm/ZakiOS'))")}"; \
+    mkdir -p /srv/sources/zakibelm \
  && git clone https://github.com/zakibelm/ZakiOS /srv/sources/zakibelm/ZakiOS \
- && git -C /srv/sources/zakibelm/ZakiOS checkout "$PINNED_COMMIT"
+ && git -C /srv/sources/zakibelm/ZakiOS checkout "$commit"
 # le clone appartient à root alors que le pilote tourne en utilisateur « pilote » : git refuserait sinon (« dubious ownership »).
 # Règle limitée à ce seul dépôt (pas de « * »).
 RUN git config --system --add safe.directory /srv/sources/zakibelm/ZakiOS

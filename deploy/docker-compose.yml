@@ -16,7 +16,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       args:
-        PINNED_COMMIT: ${PINNED_COMMIT:-}   # vide = pas de clone figé (dev local)
+        PINNED_COMMIT: ${PINNED_COMMIT:-}   # vide = commit épinglé dans sources.json
     image: zakios-pilote:latest
     container_name: zakios-pilote
     restart: always
