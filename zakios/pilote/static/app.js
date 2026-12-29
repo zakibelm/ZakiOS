@@ -35,6 +35,23 @@ function ico(nom, classe) {
   svg.setAttribute("class", "ico" + (classe ? " " + classe : "")); svg.setAttribute("aria-hidden", "true"); use.setAttribute("href", "#i-" + nom); svg.append(use);
   return svg;
 }
+// Décor en volume : une pile de feuilles qui tourne. Le décalage (--t) reprend le mouvement où il en était quand un écran est redessiné.
+const enPhase = (e) => { e.style.setProperty("--t", -(performance.now() / 1000).toFixed(2) + "s"); return e; };
+const pile = () => enPhase(h("div", {class: "pile", "aria-hidden": "true"}, h("div", {class: "pile-tour"}, h("i"), h("i"), h("i"), h("i", {class: "dessus"}, ico("ok")))));
+// Les cartes et la pile s'inclinent vers la souris (souris seulement, jamais en mouvement réduit).
+if (!REDUIT && window.matchMedia("(hover:hover) and (pointer:fine)").matches) {
+  let penche = null;
+  const droit = () => { if (penche) { penche.style.removeProperty("--rx"); penche.style.removeProperty("--ry"); penche = null; } };
+  document.addEventListener("pointermove", (ev) => {
+    const e = ev.target.closest ? ev.target.closest(".a-vous .attente-liste li, .banner") : null;
+    if (e !== penche) droit();
+    if (!e) return;
+    const b = e.getBoundingClientRect(); penche = e;
+    e.style.setProperty("--ry", ((ev.clientX - b.left) / b.width * 10 - 5).toFixed(1) + "deg");
+    e.style.setProperty("--rx", (5 - (ev.clientY - b.top) / b.height * 10).toFixed(1) + "deg");
+  });
+  document.documentElement.addEventListener("pointerleave", droit);
+}
 const remplir = (e, ...kids) => e.replaceChildren(...kids.filter(Boolean));
 // Un chargement raté se dit et se retente ; il ne ressemble jamais à une liste vide.
 function impossible(quoi, recommencer) {
@@ -128,7 +145,7 @@ function connexion(main, loginMode, info) {
   const fields = credMode
     ? [h("label", {for: "identifiant"}, "Identifiant"), inpUser, h("label", {for: "jeton"}, "Mot de passe"), inp]
     : [h("label", {for: "jeton"}, "Jeton d'accès"), inp];
-  remplir(main, h("div", {class: "acces"}, h("h1", {}, "Accès au pilote"), info ? h("p", {class: "notice", role: "status", id: "info-connexion"}, info) : null,
+  remplir(main, pile(), h("div", {class: "acces"}, h("h1", {}, "Accès au pilote"), info ? h("p", {class: "notice", role: "status", id: "info-connexion"}, info) : null,
     h("p", {class: "lead"}, credMode ? "Ce pilote est privé : saisissez vos identifiants." : "Ce pilote est privé : saisissez le jeton d'accès."),
     h("form", {id: "form-connexion", on: {submit: async (ev) => {
       ev.preventDefault();
@@ -170,7 +187,7 @@ function reinitialiser(main, code) {
   const nouveau = champ("reinit-nouveau"), confirme = champ("reinit-confirme");
   const voir = afficherSecret("voir-reinit", "Afficher les mots de passe", [nouveau, confirme]);
   const btn = h("button", {type: "submit"}, "Enregistrer le mot de passe");
-  remplir(main, h("div", {class: "acces"}, h("h1", {}, "Choisir un nouveau mot de passe"),
+  remplir(main, pile(), h("div", {class: "acces"}, h("h1", {}, "Choisir un nouveau mot de passe"),
     h("p", {class: "lead"}, "Toutes les sessions seront fermées, sur tous vos appareils."),
     h("form", {id: "form-reinit", on: {submit: async (ev) => {
       ev.preventDefault(); if (btn.disabled) return; err.textContent = "";
@@ -260,7 +277,7 @@ async function rafraichir(haut, liste, my) {
   const ms = l.data.missions, attente = ms.filter(attendVous), enCours = ms.filter((m) => m.statut === "en_cours");
   const ligne = (m) => { const q = m.etat_final === "clarification_requise"; return h("li", {class: q ? "question" : "plan"}, ico(q ? "question" : "ok"),
     h("div", {}, lienMission(m), secondes(m)), h("span", {class: "acte"}, q ? "Répondre à la question" : "Relire et enregistrer", ico("fleche"))); };
-  remplir(haut, h("h1", {}, attente.length > 1 ? attente.length + " missions vous attendent" : attente.length ? "Une mission vous attend" : "Rien ne vous attend"),
+  remplir(haut, pile(), h("h1", {}, attente.length > 1 ? attente.length + " missions vous attendent" : attente.length ? "Une mission vous attend" : "Rien ne vous attend"),
     attente.length ? h("ul", {class: "attente-liste"}, attente.slice(0, 3).map(ligne))
       : h("p", {class: "lead"}, "Les plans acceptés à enregistrer et les questions du relecteur apparaîtront ici."),
     attente.length > 3 ? h("details", {class: "suite"}, h("summary", {}, "Voir les " + (attente.length - 3) + " autres"), h("ul", {class: "attente-liste"}, attente.slice(3).map(ligne))) : null);
@@ -322,8 +339,8 @@ async function suivre(box, id, my) {
   } else rendreFinal(box, r.data, id, my);
 }
 function enTete(m, statut) {
-  return h("header", {class: "tete-mission"}, h("p", {class: "second"}, precisee(m.demande), h("code", {id: "m-id"}, m.id), " · ", m.mode === "simulation" ? "simulation" : "réel", m.evenements.length ? [" · ", quand(m.evenements[0].t)] : null),
-    h("h1", {}, titre(m.demande)), h("p", {class: "statut" + (m.etat_final ? "" : " fort"), id: "m-statut", role: "status"}, statut));
+  return enPhase(h("header", {class: "tete-mission"}, m.statut === "en_cours" ? pile() : null, h("p", {class: "second"}, precisee(m.demande), h("code", {id: "m-id"}, m.id), " · ", m.mode === "simulation" ? "simulation" : "réel", m.evenements.length ? [" · ", quand(m.evenements[0].t)] : null),
+    h("h1", {}, titre(m.demande)), h("p", {class: "statut" + (m.etat_final ? "" : " fort"), id: "m-statut", role: "status"}, statut)));
 }
 
 // ---- parcours : Rédacteur → Relecteur → Verdict → Enregistré, déduit des événements et des tours du serveur -------------

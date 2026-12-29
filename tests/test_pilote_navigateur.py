@@ -445,11 +445,26 @@ class Navigateur(unittest.TestCase):
                 if ratio < 4.5 and not desactive:
                     manques.append((route, sel, ratio, txt))
         self.assertEqual(manques, [])
+        # le dégradé est peint par ::before, invisible à CONTRASTE_JS : ses deux couleurs doivent chacune porter du blanc
+        for nom in ("--encre-b", "--cuivre"):
+            hexa = pg.evaluate("n => getComputedStyle(document.documentElement).getPropertyValue(n).trim()", nom)
+            canaux = [int(hexa[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            r, g, b = [v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4 for v in canaux]
+            self.assertGreaterEqual(1.05 / (.2126 * r + .7152 * g + .0722 * b + .05), 4.5, nom)
         pg.goto(self.url + "#/mission")                                  # mission acceptée : bouton principal, bandeau vert
         self.lancer(pg)
         pg.check("#relu")
         for sel, ratio, txt, desactive in pg.evaluate(CONTRASTE_JS):
             self.assertGreaterEqual(ratio, 4.5, (sel, txt))
+
+    def test_decor_anime_sauf_en_mouvement_reduit(self):
+        lire = "s => getComputedStyle(document.querySelector('.a-vous'), s).animationName"
+        tour = "getComputedStyle(document.querySelector('.a-vous .pile-tour')).animationName"
+        pg = self.page()
+        self.assertEqual((pg.evaluate(lire, "::before"), pg.evaluate(tour)), ("nappe", "tour"))
+        self.assertEqual(self.erreurs, [])                               # styles posés par script : la CSP ne bloque rien
+        pg = self.page(reduced_motion="reduce")
+        self.assertEqual((pg.evaluate(lire, "::before"), pg.evaluate(tour)), ("none", "none"))
 
 
 if __name__ == "__main__":

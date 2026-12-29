@@ -54,7 +54,7 @@ protégez-la par une validation en deux étapes.
 
 ## Interface
 
-Fond ivoire, texte presque noir, un seul accent bleu ; le vert est réservé à ACCEPTÉ. Sur téléphone, menu et décision restent
+Fond ivoire et dégradé animé encre → cuivre sur ce qui agit ou attend ; le vert est réservé à ACCEPTÉ. Sur téléphone, menu et décision restent
 en bas de l'écran. Le coordinateur reste la seule autorité pour les verdicts et la livraison : le navigateur n'active
 « Confirmer » que si le serveur le déclare possible.
 
@@ -68,7 +68,7 @@ en bas de l'écran. Le coordinateur reste la seule autorité pour les verdicts e
   ERREUR TECHNIQUE. Erreurs techniques et écarts comportementaux toujours affichés (ou « aucun »).
 - Aucune dépendance externe : polices Familjen Grotesk et Atkinson Hyperlegible Next hébergées ici (licence OFL jointe dans
   `static/polices/`), GSAP 3.12.5 embarqué (licence GreenSock standard), CSP sans script ni style en ligne.
-- Une animation principale : le plan passe du rédacteur au relecteur, puis au verdict, selon les états du serveur. Désactivée
+- Le dégradé glisse lentement (`transform` seul) ; une pile de feuilles tourne en 3D (CSS, sans bibliothèque) et les cartes s'inclinent vers la souris ; le plan passe du rédacteur au relecteur, puis au verdict, selon les états du serveur. Tout est arrêté
   par `prefers-reduced-motion`.
 
 ## Preuves
