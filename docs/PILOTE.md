@@ -68,7 +68,7 @@ en bas de l'écran. Le coordinateur reste la seule autorité pour les verdicts e
   ERREUR TECHNIQUE. Erreurs techniques et écarts comportementaux toujours affichés (ou « aucun »).
 - Aucune dépendance externe : polices Familjen Grotesk et Atkinson Hyperlegible Next hébergées ici (licence OFL jointe dans
   `static/polices/`), GSAP 3.12.5 embarqué (licence GreenSock standard), CSP sans script ni style en ligne.
-- Le dégradé glisse lentement (`transform` seul) ; une pile de feuilles tourne en 3D (CSS, sans bibliothèque) et les cartes s'inclinent vers la souris ; le plan passe du rédacteur au relecteur, puis au verdict, selon les états du serveur. Tout est arrêté
+- Le dégradé glisse lentement (`transform` seul) ; une pile de feuilles tourne en 3D (CSS, sans bibliothèque) les cartes s'inclinent vers la souris, chaque cadre et chaque ligne de liste porte une ombre ; le plan passe du rédacteur au relecteur, puis au verdict, selon les états du serveur. Tout est arrêté
   par `prefers-reduced-motion`.
 
 ## Preuves
