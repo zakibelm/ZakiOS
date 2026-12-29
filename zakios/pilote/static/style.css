@@ -231,7 +231,7 @@ dialog{width:min(900px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border
  .p-dashboard{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:0 56px;align-items:start}.p-dashboard>.dernieres{grid-column:1/-1;margin-top:44px}.composer{margin-top:4px}.composer textarea{min-height:132px}
  .deux{grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:52px}
  .p-mission:has(#form-mission){display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:0 56px;align-items:start}.p-mission>.tete{grid-column:1/-1}.p-mission>#suivi{grid-column:1/-1}.a-cote{margin-top:4px}
- .c-depot{width:19%}.c-statut{white-space:nowrap}.c-presel{width:178px}th:last-child,td:last-child{padding-right:0}
+ .c-depot{width:19%}.c-statut{white-space:nowrap}.c-presel{width:206px}td .v{overflow-wrap:normal}th:last-child,td:last-child{padding-right:0}
 }
 /* Le filet de l'en-tête n'apparaît qu'une fois la page défilée : il dit qu'il y a du contenu au-dessus. */
 @supports ((animation-timeline: view()) and (animation-range: entry)){@media (prefers-reduced-motion:no-preference){
@@ -287,5 +287,29 @@ nav a.active{position:relative}
  .banner{animation:bascule .6s cubic-bezier(.2,.8,.2,1) backwards}
 }
 @keyframes bascule{from{transform:perspective(760px) rotateX(-62deg) translateY(20px);opacity:0}}
+/* ---- relief : chaque cadre et chaque ligne de liste est une carte posée, avec une tranche et deux ombres (contact, portée) ---- */
+:root{--ombre:0 1px 0 #fff inset,0 3px 0 #e2d7c0,0 5px 7px rgb(8 28 51/.12),0 16px 26px -12px rgb(8 28 51/.34);--ombre-h:0 1px 0 #fff inset,0 5px 0 #e2d7c0,0 9px 12px rgb(8 28 51/.14),0 26px 36px -14px rgb(8 28 51/.42)}
+.missions li,.composer,.parcours,#m-apercu,#m-clarification,#m-repondre,.pli,.campagne,#grille article,#form-mission,.a-cote>.methode,.enregistre,#veille-lignes tr{background:var(--clair);border:0;border-radius:14px;box-shadow:var(--ombre)}
+.missions{display:grid;gap:14px;margin-top:8px}.missions li{padding:13px 16px}
+.composer,.parcours,#m-apercu,#m-clarification,#m-repondre,#form-mission,.a-cote>.methode{padding:16px}
+.enregistre{background:var(--ok-c)}
+.pli{padding:0 16px}.pli>summary{padding:10px 0}.pli+.pli{margin-top:-4px}.pli[open]{padding-bottom:4px}
+.campagne{padding:18px 16px;margin-bottom:22px}#grille article{padding:16px;margin-bottom:18px}
+.parcours .titre-liste{margin-top:-6px}.parcours .rond,.methode .rond{background:var(--clair);box-shadow:0 2px 0 #e2d7c0,0 5px 8px -2px rgb(8 28 51/.3)}.feuille{box-shadow:0 3px 0 #7c2f0a,0 8px 12px -3px rgb(8 28 51/.45)}
+.a-vous,.tete-mission:has(.statut.fort){box-shadow:0 5px 0 var(--encre-f),0 24px 36px -16px rgb(8 28 51/.6)}
+.a-vous{margin-bottom:6px}
+.banner{box-shadow:0 1px 0 #fff inset,0 4px 0 color-mix(in srgb,currentColor 30%,var(--fond)),0 18px 28px -14px rgb(8 28 51/.4)}
+.dehors .acces{box-shadow:0 5px 0 #d9ccb1,0 34px 60px -18px rgb(0 0 0/.6)}
+textarea,select,input:not([type=checkbox]){box-shadow:0 2px 5px rgb(8 28 51/.14) inset}
+.btn:not(.primary):not(:disabled){box-shadow:0 3px 0 #d3c7ae,0 8px 12px -6px rgb(8 28 51/.35)}
+.plan,.parcours pre,.pli pre{box-shadow:0 2px 6px rgb(8 28 51/.12) inset;background:var(--fond)}
+@media (hover:hover){.missions li,#veille-lignes tr,#grille article{transition:transform .18s ease-out,box-shadow .18s ease-out}
+ .missions li:hover,#veille-lignes tr:hover,#grille article:hover{transform:translateY(-3px);box-shadow:var(--ombre-h)}}
+@media (max-width:1099px){#veille-lignes tr{padding:13px 16px;margin-bottom:14px}}
+@media (max-width:767px){.decision{box-shadow:0 -10px 20px -10px rgb(8 28 51/.3)}.dedans nav{box-shadow:0 -6px 16px -8px rgb(8 28 51/.3)}#form-mission .barre{margin:0 -16px;background:var(--clair);border-radius:0 0 14px 14px}}
+@media (min-width:768px){.missions li{padding:12px 18px}.composer,.parcours,#m-apercu,#m-clarification,#m-repondre,#form-mission,.a-cote>.methode{padding:20px}.campagne{padding:24px}.dedans .sidebar{box-shadow:10px 0 26px -12px rgb(8 28 51/.5);z-index:20}
+ .decision:not(:has(a)){box-shadow:var(--ombre)}}
+@media (min-width:1100px){table{border-collapse:separate;border-spacing:0 10px}#veille-lignes td{border:0;padding:13px 14px}#veille-lignes td:first-child{border-radius:14px 0 0 14px}#veille-lignes td:last-child{border-radius:0 14px 14px 0}th{border:0;padding-left:14px}}
+@media (forced-colors:active){.missions li,.composer,.parcours,.pli,.campagne,#grille article{border:1px solid}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.sidebar,.topbar,.skip,.decision{display:none!important}.shell{display:block}}
