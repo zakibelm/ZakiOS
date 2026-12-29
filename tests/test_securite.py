@@ -11,11 +11,15 @@ import unittest
 from unittest import mock
 
 from zakios import deliver, mission, outils
-from zakios.pilote import roles, server
+from zakios.pilote import courriel, roles, server
 from zakios.pilote.config import Config
 from zakios.pilote.missions import Manager
 
 PASSE = "motdepasse-essai"
+
+
+COURRIEL = dict(admin_email="admin@exemple.test", public_url="https://pilote.exemple.test", smtp_host="smtp.exemple.test",
+                smtp_user="envoi@exemple.test", smtp_password="secret-smtp")
 
 
 def init(cwd="/p/projet"):
@@ -101,8 +105,8 @@ class Acces(unittest.TestCase):
         os.makedirs(self.base)
         self.demarrer()
 
-    def demarrer(self, username="zaki", token=PASSE):
-        cfg = Config(data_dir=os.path.join(self.tmp, "d"), sources_root=self.tmp, token=token, username=username, simulation=True, port=0)
+    def demarrer(self, username="zaki", token=PASSE, **reglages):
+        cfg = Config(data_dir=os.path.join(self.tmp, "d"), sources_root=self.tmp, token=token, username=username, simulation=True, port=0, **reglages)
         self.httpd, self.pilot = server.serve(cfg, Manager(cfg, base=self.base, components={}))
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -219,6 +223,86 @@ class Acces(unittest.TestCase):
     def test_mode_jeton_seul_sans_changement(self):
         self.demarrer(username="", token="jeton-seul-0123456789")
         self.assertEqual(self.changer({"Authorization": "Bearer jeton-seul-0123456789"}, actuel="jeton-seul-0123456789"), 409)
+
+    def oublier(self, **entetes):
+        """Demande un lien ; renvoie (statut, texte envoyé ou None)."""
+        recu, pret = [], threading.Event()
+
+        def faux(cfg, sujet, texte):
+            recu.append(texte)
+            pret.set()
+        with mock.patch.object(courriel, "envoyer", faux):
+            st = self.req("POST", "/api/mot-de-passe-oublie", {}, **entetes)[0]
+            if st == 202:
+                self.assertTrue(pret.wait(5))
+        return st, recu[0] if recu else None
+
+    def reinit(self, code, nouveau="nouveau-passe-solide"):
+        return self.req("POST", "/api/reinitialiser", {"code": code, "nouveau": nouveau})[0]
+
+    @staticmethod
+    def code(texte):
+        return texte.split("/#/reinitialiser/")[1].split()[0]
+
+    def test_oubli_absent_sans_reglage(self):
+        self.assertEqual(self.req("POST", "/api/mot-de-passe-oublie", {})[0], 404)
+        self.assertEqual(self.reinit("x" * 43), 404)
+        self.demarrer(**dict(COURRIEL, public_url="http://pilote.exemple.test"))      # lien non chiffré : refusé
+        self.assertEqual(self.req("POST", "/api/mot-de-passe-oublie", {})[0], 404)
+
+    def test_oubli_parcours_et_usage_unique(self):
+        self.demarrer(**COURRIEL)
+        ck = self.connexion()
+        for _ in range(6):
+            self.entrer("faux")
+        st, texte = self.oublier(Host="mal.example")                                  # l'en-tête Host ne détourne pas le lien
+        self.assertEqual(st, 202)
+        self.assertIn("https://pilote.exemple.test/#/reinitialiser/", texte)
+        self.assertNotIn("mal.example", texte)
+        code, autre = self.code(texte), self.code(self.oublier()[1])
+        self.assertNotIn(code, repr(self.pilot.codes))                                # seule l'empreinte est gardée
+        for faux in ("x" * 43, "", None, ["a"], code[:-1], code + "\n"):
+            self.assertEqual(self.reinit(faux), 403)
+        self.assertEqual(self.reinit(code, "court"), 400)                             # le lien reste utilisable
+        self.assertEqual(self.req("GET", "/api/etat", **ck)[0], 200)
+        self.assertEqual(self.reinit(code), 200)
+        self.assertEqual((self.reinit(code), self.reinit(autre)), (403, 403))
+        self.assertEqual(self.req("GET", "/api/etat", **ck)[0], 401)
+        self.assertEqual((self.entrer("nouveau-passe-solide"), self.entrer(PASSE)), (200, 401))   # blocage levé
+
+    def test_oubli_lien_expire(self):
+        self.demarrer(**COURRIEL)
+        code = self.code(self.oublier()[1])
+        with mock.patch.object(server.time, "time", return_value=time.time() + server.OUBLI_VALIDITE + 1):
+            self.assertFalse(self.pilot.reinitialiser("127.0.0.1", code, "nouveau-passe-solide"))
+
+    def test_oubli_demandes_bornees_et_protegees(self):
+        self.demarrer(**COURRIEL)
+        self.assertEqual(self.req("POST", "/api/mot-de-passe-oublie", {}, Origin="https://mal.example")[0], 403)
+        self.assertEqual([self.oublier(**{"X-Real-IP": "192.0.2.1"})[0] for _ in range(4)], [202] * 3 + [429])
+        self.assertEqual([self.oublier(**{"X-Real-IP": "192.0.2.%d" % i})[0] for i in range(2, 6)], [202] * 3 + [429])
+
+    def test_echec_d_envoi_invisible_pour_le_visiteur_et_sans_secret_au_journal(self):
+        self.demarrer(**COURRIEL)
+        with mock.patch.object(courriel, "envoyer", side_effect=OSError("secret-smtp admin@exemple.test")), \
+                mock.patch("builtins.print") as journal:
+            self.assertEqual(self.req("POST", "/api/mot-de-passe-oublie", {})[0], 202)
+            for _ in range(50):
+                if journal.called:
+                    break
+                time.sleep(0.05)
+        self.assertEqual(journal.call_args[0], ("Courriel de réinitialisation non envoyé : OSError",))
+
+    def test_courriel_toujours_chiffre(self):
+        for port, classe in ((465, "SMTP_SSL"), (587, "SMTP")):
+            cfg = Config(data_dir="x", sources_root="x", username="zaki", smtp_port=port, **COURRIEL)
+            with mock.patch("smtplib." + classe) as smtp:
+                courriel.envoyer(cfg, "Sujet", "Texte")
+            s = smtp.return_value.__enter__.return_value
+            noms = [c[0] for c in s.method_calls]
+            self.assertEqual(noms, ["login", "send_message"] if port == 465 else ["starttls", "login", "send_message"])
+            self.assertEqual(s.send_message.call_args[0][0]["To"], "admin@exemple.test")
+        self.assertNotIn("secret-smtp", repr(cfg))
 
     def test_corps_invalides_refuses_proprement(self):
         for longueur in (b"-1", b"abc", b"+5", b"99999999"):

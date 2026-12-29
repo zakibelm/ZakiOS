@@ -4,7 +4,7 @@
 const $ = (s) => document.querySelector(s);
 const HDR = {"X-Zakios-Pilote": "1", "Content-Type": "application/json"};
 const REDUIT = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let timer = null, MODE = "reel", ROUTE_ID = 0;
+let timer = null, MODE = "reel", ROUTE_ID = 0, OUBLI = false;
 
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -39,10 +39,10 @@ const vbadge = (v) => { const [i, t] = VERDICT[v] || ["–", "SANS REVUE"]; retu
 const ibadge = (k) => { const [i, t] = ISSUE[k]; return h("span", {class: "v " + k, "data-issue": k}, h("i", {"aria-hidden": "true"}, i), t); };
 
 // ---- routage ---------------------------------------------------------------------------------------------------------
-const CRUMB = {dashboard: "Vue d’ensemble", mission: "Atelier de mission", preuves: "Preuves par campagne", bibliotheque: "Bibliothèque", veille: "Veille outils", compte: "Mot de passe"};
+const CRUMB = {dashboard: "Vue d’ensemble", mission: "Atelier de mission", preuves: "Preuves par campagne", bibliotheque: "Bibliothèque", veille: "Veille outils", compte: "Mot de passe", reinitialiser: "Mot de passe oublié"};
 function parse() {
   const p = location.hash.replace(/^#\/?/, "").split("/");
-  return {page: ["mission", "preuves", "bibliotheque", "veille", "compte"].includes(p[0]) ? p[0] : "dashboard", id: p[1] || ""};
+  return {page: ["mission", "preuves", "bibliotheque", "veille", "compte", "reinitialiser"].includes(p[0]) ? p[0] : "dashboard", id: p[1] || ""};
 }
 async function route() {
   clearTimeout(timer); const my = ++ROUTE_ID;
@@ -56,6 +56,8 @@ async function route() {
   modeBadge(s.data || {});
   $("#logout").hidden = !(s.data && s.data.connecte);
   $("#lien-compte").hidden = !(s.data && s.data.connecte && s.data.login_mode === "credentials");
+  OUBLI = !!(s.data && s.data.oubli);
+  if (page === "reinitialiser" && OUBLI) return reinitialiser(main, id);
   if (!(s.data && s.data.connecte)) return connexion(main, s.data && s.data.login_mode);
   const e = await api("/api/etat");
   if (!e.ok) return connexion(main);
@@ -68,7 +70,8 @@ async function route() {
   else if (page === "preuves") await preuves(root);
   else if (page === "veille") await veille(root);
   else if (page === "compte") compte(root, s.data.login_mode);
-  else await bibliotheque(root);
+  else if (page === "bibliotheque") await bibliotheque(root);
+  else location.hash = "#/";
   if (my !== ROUTE_ID) return;
   anim(root);
   main.focus({preventScroll: true});
@@ -87,11 +90,21 @@ function modeNotice() {
 }
 
 // ---- connexion -------------------------------------------------------------------------------------------------------
+// Case « Afficher » : bascule les champs donnés ; `masquer` les recache (à l'envoi, pour ne pas laisser le secret lisible).
+function afficherSecret(id, texte, champs) {
+  const cb = h("input", {type: "checkbox", id});
+  const regler = () => champs.forEach((c) => { c.type = cb.checked ? "text" : "password"; });
+  cb.addEventListener("change", regler);
+  return {ligne: h("label", {class: "check u-souvenir", for: id}, cb, texte), masquer: () => { cb.checked = false; regler(); }};
+}
+// Les claviers de téléphone ajoutent une majuscule, une correction ou un espace : tout cela ferait échouer la connexion.
+const SAISIE_EXACTE = {autocapitalize: "none", autocorrect: "off", spellcheck: "false"};
 function connexion(main, loginMode, info) {
   const credMode = loginMode === "credentials";
   const err = h("p", {class: "err", role: "alert"});
-  const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true});
-  const inpUser = credMode ? h("input", {id: "identifiant", type: "text", autocomplete: "username", required: true}) : null;
+  const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true, ...SAISIE_EXACTE});
+  const inpUser = credMode ? h("input", {id: "identifiant", type: "text", autocomplete: "username", required: true, ...SAISIE_EXACTE}) : null;
+  const voir = afficherSecret("voir-jeton", credMode ? "Afficher le mot de passe" : "Afficher le jeton", [inp]);
   const cbSouvenir = h("input", {type: "checkbox", id: "souvenir"});
   const fields = credMode
     ? [h("label", {for: "identifiant"}, "Identifiant"), inpUser, h("label", {for: "jeton"}, "Mot de passe"), inp]
@@ -100,16 +113,57 @@ function connexion(main, loginMode, info) {
     h("p", {class: "lead"}, credMode ? "Ce pilote est privé : saisissez vos identifiants." : "Ce pilote est privé : saisissez le jeton d'accès."),
     h("form", {id: "form-connexion", on: {submit: async (ev) => {
       ev.preventDefault();
-      const jeton = inp.value; inp.value = "";
-      const identifiant = credMode ? inpUser.value : undefined;
+      const jeton = inp.value; inp.value = ""; voir.masquer(); err.textContent = "";
+      const identifiant = credMode ? inpUser.value.trim() : undefined;
       const body = Object.assign(credMode ? {identifiant, jeton} : {jeton}, {souvenir: cbSouvenir.checked});
       const r = await post("/api/connexion", body);   // « se souvenir » = cookie de session longue (HttpOnly), jamais le mot de passe
       if (r.ok) route();
       else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
-    }}}, ...fields,
+    }}}, ...fields, voir.ligne,
     h("label", {class: "check u-souvenir", for: "souvenir"}, cbSouvenir, "Se souvenir sur cet appareil (30 jours)"),
-    h("p", {class: "u-mt12"}, h("button", {type: "submit"}, "Entrer")), err)));
+    h("p", {class: "u-mt12"}, h("button", {type: "submit"}, "Entrer")), err),
+    credMode && OUBLI ? motDePasseOublie() : null));
   (inpUser || inp).focus();
+}
+
+function motDePasseOublie() {
+  const info = h("p", {class: "note", role: "status", id: "info-oubli"});
+  const btn = h("button", {type: "button", class: "btn secondary", id: "oubli", on: {click: async () => {
+    btn.disabled = true;
+    const r = await post("/api/mot-de-passe-oublie", {});
+    btn.disabled = r.ok;
+    info.textContent = r.ok ? "Un lien valable 30 minutes a été demandé pour l'adresse de l'administrateur. Pensez à regarder les indésirables."
+      : (r.data && r.data.erreur) || "échec (" + r.status + ")";
+  }}}, "Mot de passe oublié ?");
+  return h("div", {class: "u-mt12"}, btn, info);
+}
+function reinitialiser(main, code) {
+  history.replaceState(null, "", "#/reinitialiser");       // le code ne reste ni dans la barre d'adresse ni dans l'historique
+  const err = h("p", {class: "err", role: "alert", id: "erreur-reinit"});
+  const champ = (id) => h("input", {id, type: "password", autocomplete: "new-password", required: true, minlength: "12", maxlength: "200", ...SAISIE_EXACTE});
+  const nouveau = champ("reinit-nouveau"), confirme = champ("reinit-confirme");
+  const voir = afficherSecret("voir-reinit", "Afficher les mots de passe", [nouveau, confirme]);
+  const btn = h("button", {type: "submit"}, "Enregistrer le mot de passe");
+  main.replaceChildren(h("div", {class: "panel"}, h("h1", {}, "Choisir un nouveau mot de passe"),
+    h("p", {class: "lead"}, "Toutes les sessions seront fermées, sur tous vos appareils."),
+    h("form", {id: "form-reinit", on: {submit: async (ev) => {
+      ev.preventDefault(); if (btn.disabled) return; err.textContent = "";
+      if (nouveau.value !== confirme.value) { err.textContent = "Les deux mots de passe sont différents."; confirme.focus(); return; }
+      btn.disabled = true; voir.masquer();
+      const r = await post("/api/reinitialiser", {code, nouveau: nouveau.value});
+      btn.disabled = false;
+      if (!r.ok) { err.textContent = (r.data && r.data.erreur) || "échec (" + r.status + ")"; return; }
+      motDePasseChange();
+    }}},
+    h("label", {for: "reinit-nouveau"}, "Nouveau mot de passe (12 caractères minimum)"), nouveau,
+    h("label", {for: "reinit-confirme"}, "Confirmer le nouveau mot de passe"), confirme, voir.ligne,
+    h("p", {class: "u-mt12"}, btn), err), h("p", {}, h("a", {href: "#/"}, "Retour à la connexion"))));
+  nouveau.focus();
+}
+function motDePasseChange() {
+  history.replaceState(null, "", "#/");
+  $("#logout").hidden = $("#lien-compte").hidden = true; modeBadge({}); $("#crumb").textContent = CRUMB.dashboard;
+  connexion($("#main"), "credentials", "Mot de passe changé. Reconnectez-vous avec le nouveau.");
 }
 
 // ---- mot de passe ----------------------------------------------------------------------------------------------------
@@ -117,24 +171,23 @@ function compte(root, loginMode) {
   root.append(...intro("Votre accès", "Changer le mot de passe.", "Toutes les sessions seront fermées, sur tous vos appareils. Vous vous reconnecterez avec le nouveau."));
   if (loginMode !== "credentials") { root.append(h("p", {class: "note"}, "Ce pilote utilise un jeton : il se change sur le serveur.")); return; }
   const err = h("p", {class: "err", role: "alert", id: "erreur-passe"});
-  const champ = (id, auto, min) => h("input", {id, type: "password", autocomplete: auto, required: true, maxlength: "200", minlength: min});
+  const champ = (id, auto, min) => h("input", {id, type: "password", autocomplete: auto, required: true, maxlength: "200", minlength: min, ...SAISIE_EXACTE});
   const actuel = champ("passe-actuel", "current-password"), nouveau = champ("passe-nouveau", "new-password", "12"), confirme = champ("passe-confirme", "new-password", "12");
+  const voir = afficherSecret("voir-passe", "Afficher les mots de passe", [actuel, nouveau, confirme]);
   const btn = h("button", {type: "submit"}, "Changer le mot de passe");
   root.append(h("form", {id: "form-passe", class: "panel reveal", on: {submit: async (ev) => {
       ev.preventDefault(); if (btn.disabled) return; err.textContent = "";
       if (nouveau.value !== confirme.value) { err.textContent = "Les deux nouveaux mots de passe sont différents."; confirme.focus(); return; }
-      btn.disabled = true;
+      btn.disabled = true; voir.masquer();
       const r = await post("/api/mot-de-passe", {actuel: actuel.value, nouveau: nouveau.value});
       btn.disabled = false;
       if (r.status === 401) return route();
       if (!r.ok) { err.textContent = (r.data && r.data.erreur) || "échec (" + r.status + ")"; return; }
-      history.replaceState(null, "", "#/");
-      $("#logout").hidden = $("#lien-compte").hidden = true; modeBadge({}); $("#crumb").textContent = CRUMB.dashboard;
-      connexion($("#main"), "credentials", "Mot de passe changé. Reconnectez-vous avec le nouveau.");
+      motDePasseChange();
     }}},
     h("label", {for: "passe-actuel"}, "Mot de passe actuel"), actuel,
     h("label", {for: "passe-nouveau"}, "Nouveau mot de passe (12 caractères minimum)"), nouveau,
-    h("label", {for: "passe-confirme"}, "Confirmer le nouveau mot de passe"), confirme,
+    h("label", {for: "passe-confirme"}, "Confirmer le nouveau mot de passe"), confirme, voir.ligne,
     h("p", {class: "u-mt12"}, btn), err));
   actuel.focus();
 }

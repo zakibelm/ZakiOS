@@ -28,6 +28,13 @@ class Config:
     login_failures_max: int = 5        # par adresse et par fenêtre de 10 minutes
     secure_cookie: bool = False        # True derrière HTTPS (ajoute aussi l'en-tête HSTS)
     trusted_proxies: tuple = ("127.0.0.1", "::1")   # seuls ces pairs peuvent fournir X-Real-IP (ZAKIOS_PILOT_TRUSTED_PROXIES, séparés par des virgules)
+    # Mot de passe oublié (facultatif, tous requis pour l'activer) : l'adresse et l'URL viennent du serveur, jamais du visiteur
+    admin_email: str = ""              # ZAKIOS_PILOT_ADMIN_EMAIL : seule destinataire possible
+    public_url: str = ""               # ZAKIOS_PILOT_URL : adresse https du pilote, utilisée dans le lien
+    smtp_host: str = ""                # ZAKIOS_PILOT_SMTP_HOST
+    smtp_port: int = 465               # ZAKIOS_PILOT_SMTP_PORT
+    smtp_user: str = ""                # ZAKIOS_PILOT_SMTP_USER : compte d'envoi et expéditeur
+    smtp_password: str = field(default="", repr=False)   # ZAKIOS_PILOT_SMTP_PASSWORD
     extra: dict = field(default_factory=dict)
 
     @staticmethod
@@ -39,6 +46,12 @@ class Config:
                      username=env.get("ZAKIOS_PILOT_USERNAME", ""),
                      simulation=env.get("ZAKIOS_PILOT_SIMULATION", "") == "1",
                      model=env.get("ZAKIOS_PILOT_MODEL", "sonnet"),
+                     admin_email=env.get("ZAKIOS_PILOT_ADMIN_EMAIL", "").strip(),
+                     public_url=env.get("ZAKIOS_PILOT_URL", "").strip().rstrip("/"),
+                     smtp_host=env.get("ZAKIOS_PILOT_SMTP_HOST", "").strip(),
+                     smtp_port=int(env.get("ZAKIOS_PILOT_SMTP_PORT", "") or 465),
+                     smtp_user=env.get("ZAKIOS_PILOT_SMTP_USER", "").strip(),
+                     smtp_password=env.get("ZAKIOS_PILOT_SMTP_PASSWORD", ""),
                      claude_bin=env.get("ZAKIOS_CLAUDE_BIN", "claude"),
                      secure_cookie=env.get("ZAKIOS_PILOT_SECURE_COOKIE", "") == "1")
         extra = tuple(x.strip() for x in env.get("ZAKIOS_PILOT_TRUSTED_PROXIES", "").split(",") if x.strip())
@@ -47,6 +60,10 @@ class Config:
         for k, v in over.items():
             setattr(cfg, k, v)
         return cfg
+
+    def oubli_actif(self):
+        return bool(self.username and self.admin_email and self.smtp_host and self.smtp_user and self.smtp_password
+                    and self.public_url.startswith("https://"))
 
     def validate(self):
         min_len = 8 if self.username else 16

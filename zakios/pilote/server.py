@@ -16,7 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-from . import motdepasse
+from . import courriel, motdepasse
 from .config import Config
 from .missions import Busy, Conflict, Invalid, Manager, NotFound
 from .roles import verifier_version
@@ -30,6 +30,10 @@ PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), int
 MID = r"(p-[0-9a-f]{10})"
 SOCKET_TIMEOUT = 15        # s sans donnée reçue avant de fermer la connexion
 MAX_CONNECTIONS = 64       # connexions traitées en même temps (les suivantes sont fermées)
+
+
+OUBLI_VALIDITE = 30 * 60           # s de validité d'un lien de réinitialisation
+OUBLI_PAR_ADRESSE, OUBLI_TOTAL = 3, 6   # courriels par heure
 
 
 class TropDEssais(Exception):
@@ -48,6 +52,8 @@ class Pilot:
         self.manager = manager or Manager(cfg)
         self.sessions = {}      # empreinte HMAC de l'id de session -> expiration (l'id lui-même n'est jamais stocké)
         self.failures = {}      # adresse -> [horodatages d'échecs de connexion]
+        self.codes = {}         # sha256 d'un code de réinitialisation -> expiration (en mémoire : un redémarrage les annule)
+        self.demandes = []      # (horodatage, adresse) des courriels de réinitialisation de la dernière heure
         self.lock = threading.Lock()
         self.sessions_path = os.path.join(os.path.abspath(cfg.data_dir), "sessions.json")
         self.passe = motdepasse.MotDePasse(os.path.join(os.path.abspath(cfg.data_dir), "identifiants.json"), cfg.token)
@@ -91,12 +97,7 @@ class Pilot:
     def attempt(self, ip, check):
         """Seule voie pour essayer un secret : limite, vérification et comptage sous le même verrou, donc des essais
         simultanés ne peuvent pas dépasser la limite. TropDEssais si la limite est atteinte (même avec le bon secret)."""
-        try:
-            net = ipaddress.ip_address(ip)
-            if net.version == 6:       # un visiteur IPv6 dispose en général de tout un /64
-                ip = str(ipaddress.ip_network((net, 64), strict=False))
-        except ValueError:
-            pass
+        ip = self._visiteur(ip)
         with self.lock:
             now = time.time()
             self.failures = {k: r for k, v in self.failures.items() if (r := [t for t in v if now - t < 600])}
@@ -115,14 +116,63 @@ class Pilot:
             raison = motdepasse.refus(nouveau, actuel, self.cfg.username)
             if raison:
                 raise Invalid(raison)
-            self.passe.changer(nouveau)
-            self.sessions = {}
-            try:
-                self._save_sessions()
-            except OSError:
-                pass          # sans effet : les empreintes restées sur disque ne correspondent plus au mot de passe
+            self._appliquer(nouveau)
             return True
         return self.attempt(ip, check)
+
+    def _appliquer(self, nouveau):
+        """Sous self.lock : nouveau mot de passe, toutes les sessions fermées, tous les liens de réinitialisation annulés."""
+        self.passe.changer(nouveau)
+        self.sessions, self.codes = {}, {}
+        try:
+            self._save_sessions()
+        except OSError:
+            pass              # sans effet : les empreintes restées sur disque ne correspondent plus au mot de passe
+
+    @staticmethod
+    def _visiteur(ip):
+        try:
+            net = ipaddress.ip_address(ip)
+            if net.version == 6:       # un visiteur IPv6 dispose en général de tout un /64
+                return str(ipaddress.ip_network((net, 64), strict=False))
+        except ValueError:
+            pass
+        return ip
+
+    def demander_code(self, ip):
+        """Envoie un lien à l'adresse de l'administrateur. La réponse ne dépend pas de l'issue de l'envoi (fil séparé)."""
+        ip = self._visiteur(ip)
+        with self.lock:
+            now = time.time()
+            self.demandes = [d for d in self.demandes if now - d[0] < 3600]
+            if len(self.demandes) >= OUBLI_TOTAL or sum(d[1] == ip for d in self.demandes) >= OUBLI_PAR_ADRESSE:
+                raise TropDEssais()
+            self.demandes.append((now, ip))
+            code = secrets.token_urlsafe(32)
+            self.codes = {k: v for k, v in self.codes.items() if v > now}
+            self.codes[hashlib.sha256(code.encode()).hexdigest()] = now + OUBLI_VALIDITE
+        threading.Thread(target=self._envoyer_code, args=(code,), daemon=True, name="courriel").start()
+
+    def _envoyer_code(self, code):
+        try:
+            courriel.envoyer(self.cfg, "ZakiOS : réinitialiser votre mot de passe", courriel.message_oubli(self.cfg, code, OUBLI_VALIDITE // 60))
+        except Exception as exc:       # ni code, ni adresse dans les journaux
+            print("Courriel de réinitialisation non envoyé : %s" % type(exc).__name__, flush=True)
+
+    def reinitialiser(self, ip, code, nouveau):
+        """Le code (256 bits, usage unique) suffit : pas de limite d'essais, sinon des échecs de connexion bloqueraient aussi
+        la récupération. False si le code est inconnu, expiré ou déjà utilisé."""
+        if not isinstance(code, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", code):
+            return False
+        with self.lock:
+            if self.codes.get(hashlib.sha256(code.encode()).hexdigest(), 0) <= time.time():
+                return False
+            raison = motdepasse.refus(nouveau, None, self.cfg.username)
+            if raison:
+                raise Invalid(raison)
+            self._appliquer(nouveau)
+            self.failures.pop(self._visiteur(ip), None)
+            return True
 
     def new_session(self, ttl=None, secret=None):
         """`secret` : celui en vigueur AVANT la vérification ; si le mot de passe change entre-temps, la session ne vaut rien."""
@@ -261,7 +311,7 @@ def make_handler(pilot):
                 if path == "/api/sante":
                     # sonde publique : le mode d'exécution n'est révélé qu'aux sessions connectées
                     connecte = self._authed()
-                    out = {"ok": True, "connecte": connecte, "login_mode": "credentials" if cfg.username else "token"}
+                    out = {"ok": True, "connecte": connecte, "login_mode": "credentials" if cfg.username else "token", "oubli": cfg.oubli_actif()}
                     if connecte:
                         out["mode"] = pilot.manager.mode
                     return self._json(200, out)
@@ -351,6 +401,18 @@ def make_handler(pilot):
                 if path == "/api/deconnexion":
                     pilot.drop_session(self._cookie())
                     return self._json(200, {"ok": True}, [("Set-Cookie", "zakios_pilote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0%s" % ("; Secure" if cfg.secure_cookie else ""))])
+                if path in ("/api/mot-de-passe-oublie", "/api/reinitialiser") and not cfg.oubli_actif():
+                    return self._err(404, "introuvable")
+                if path == "/api/mot-de-passe-oublie":
+                    pilot.demander_code(ip)
+                    return self._json(202, {"ok": True})
+                if path == "/api/reinitialiser":
+                    body = self._body()
+                    try:
+                        ok = pilot.reinitialiser(ip, body.get("code"), body.get("nouveau"))
+                    except OSError:
+                        return self._err(500, "enregistrement impossible : le mot de passe n'a pas été changé")
+                    return self._json(200, {"ok": True}) if ok else self._err(403, "lien invalide, expiré ou déjà utilisé : demandez-en un nouveau")
                 if not self._authed():
                     return self._err(401, "accès non autorisé")
                 if path == "/api/mot-de-passe":
