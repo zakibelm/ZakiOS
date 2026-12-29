@@ -24,7 +24,8 @@ Placer le pilote derrière un proxy HTTPS (et `ZAKIOS_PILOT_SECURE_COOKIE=1`).
 - Accès : jeton (cookie HttpOnly/SameSite=Strict, ou `Authorization: Bearer` en mode jeton seul), 5 échecs par adresse, toutes
   voies confondues → blocage 10 min ; changer l'identifiant ou le mot de passe ferme toutes les sessions,
   mot de passe modifiable dans l'interface (mode identifiant ; 12 caractères minimum ; empreinte scrypt dans
-  `identifiants.json`, jamais en clair). Mot de passe oublié : modifier `ZAKIOS_PILOT_TOKEN` et redémarrer,
+  `identifiants.json`, jamais en clair). Mot de passe oublié : lien par courriel si réglé (ci-dessous), sinon modifier
+  `ZAKIOS_PILOT_TOKEN` et redémarrer,
   en-tête `X-Zakios-Pilote: 1` exigé sur tout POST (anti-CSRF), CSP sans script en ligne, corps ≤ 16 Ko.
 - Isolation : chaque mission s'exécute dans une copie jetable d'un projet d'exemple ; rôles installés par le moteur avec
   des décisions/licences **locales au pilote** (« PILOTE (non réel) ») ; `decisions/*.json` et licences réelles ne sont
@@ -35,6 +36,21 @@ Placer le pilote derrière un proxy HTTPS (et `ZAKIOS_PILOT_SECURE_COOKIE=1`).
   et confirmé ; l'enregistrement exige que l'empreinte confirmée soit celle de l'aperçu, que le dernier verdict soit
   ACCEPTE et couvre tous les critères ; double clic idempotent ; refus d'écraser un fichier existant.
   Clarification, erreur technique et plafond atteint n'offrent aucune livraison.
+
+## Mot de passe oublié (facultatif, mode identifiant)
+
+Le lien « Mot de passe oublié ? » n'apparaît que si tous ces réglages sont présents sur le serveur :
+
+| Variable | Rôle |
+|---|---|
+| `ZAKIOS_PILOT_ADMIN_EMAIL` | seule adresse qui peut recevoir le lien |
+| `ZAKIOS_PILOT_URL` | adresse `https://` du pilote, utilisée dans le lien |
+| `ZAKIOS_PILOT_SMTP_HOST`, `_SMTP_PORT` | serveur d'envoi (465 par défaut, sinon STARTTLS) |
+| `ZAKIOS_PILOT_SMTP_USER`, `_SMTP_PASSWORD` | compte d'envoi (Gmail : mot de passe d'application) |
+
+Vérifier : `docker exec zakios-pilote python3 -m zakios.pilote.courriel`. Le lien vaut 30 minutes et une seule fois ; il ferme
+toutes les sessions. Au plus 3 demandes par heure et par adresse IP, 6 au total. Qui lit cette boîte peut entrer dans le pilote :
+protégez-la par une validation en deux étapes.
 
 ## Interface (habillage issu de ZakiOS_Frontend.zip)
 

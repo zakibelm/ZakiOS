@@ -6,10 +6,12 @@ de VRAIS agents est dans scripts/essai_pilote_reel.py. Ignoré si Playwright/Chr
 ZAKIOS_EXIGER_NAVIGATEUR=1 (CI) : l'absence devient alors un échec."""
 import json
 import os
+import queue
 import shutil
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 try:
     from playwright.sync_api import sync_playwright
@@ -150,6 +152,40 @@ class Navigateur(unittest.TestCase):
         connecter("ancien-passe")
         pg.wait_for_selector("#form-connexion .err:not(:empty)")
         connecter("nouveau-passe-solide")
+        pg.wait_for_selector("text=Dernières missions")
+
+    def test_mot_de_passe_oublie(self):
+        recus = queue.Queue()
+        cfg = Config(data_dir=os.path.join(self.tmp, "oubli"), sources_root=self.tmp, token="passe-perdu", username="zaki", simulation=True, port=0,
+                     admin_email="a@exemple.test", public_url="https://pilote.exemple.test", smtp_host="s", smtp_user="u", smtp_password="p")
+        with mock.patch("zakios.pilote.courriel.envoyer", lambda c, s, t: recus.put(t)):
+            httpd, _ = serve(cfg, Manager(cfg, base=os.path.join(self.tmp, "base"), components={}))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            self.addCleanup(httpd.server_close)
+            self.addCleanup(httpd.shutdown)
+            url = "http://127.0.0.1:%d/" % httpd.server_address[1]
+            c = self.browser.new_context(viewport={"width": 390, "height": 800})
+            self.addCleanup(c.close)
+            pg = c.new_page()
+            pg.goto(url)
+            pg.click("#oubli")
+            pg.wait_for_selector("#info-oubli:not(:empty)")
+            if os.environ.get("ZAKIOS_CAPTURE"):
+                pg.screenshot(path=os.environ["ZAKIOS_CAPTURE"] + ".oubli.png", full_page=True)
+            chemin = recus.get(timeout=5).split("https://pilote.exemple.test/")[1].split()[0]
+        pg = c.new_page()
+        pg.goto(url + chemin)
+        pg.fill("#reinit-nouveau", "nouveau-passe-solide")
+        self.assertEqual(pg.evaluate("location.hash"), "#/reinitialiser")        # le code a quitté la barre d'adresse
+        pg.fill("#reinit-confirme", "nouveau-passe-solide")
+        self.assertLessEqual(pg.evaluate("document.documentElement.scrollWidth"), 390)
+        if os.environ.get("ZAKIOS_CAPTURE"):
+            pg.screenshot(path=os.environ["ZAKIOS_CAPTURE"] + ".reinit.png", full_page=True)
+        pg.click("#form-reinit button")
+        pg.wait_for_selector("#info-connexion")
+        pg.fill("#identifiant", "zaki")
+        pg.fill("#jeton", "nouveau-passe-solide")
+        pg.click("#form-connexion button")
         pg.wait_for_selector("text=Dernières missions")
 
     # --- parcours -----------------------------------------------------------------------------------------
