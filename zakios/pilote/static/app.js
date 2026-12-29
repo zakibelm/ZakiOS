@@ -87,11 +87,21 @@ function modeNotice() {
 }
 
 // ---- connexion -------------------------------------------------------------------------------------------------------
+// Case « Afficher » : bascule les champs donnés ; `masquer` les recache (à l'envoi, pour ne pas laisser le secret lisible).
+function afficherSecret(id, texte, champs) {
+  const cb = h("input", {type: "checkbox", id});
+  const regler = () => champs.forEach((c) => { c.type = cb.checked ? "text" : "password"; });
+  cb.addEventListener("change", regler);
+  return {ligne: h("label", {class: "check u-souvenir", for: id}, cb, texte), masquer: () => { cb.checked = false; regler(); }};
+}
+// Les claviers de téléphone ajoutent une majuscule, une correction ou un espace : tout cela ferait échouer la connexion.
+const SAISIE_EXACTE = {autocapitalize: "none", autocorrect: "off", spellcheck: "false"};
 function connexion(main, loginMode, info) {
   const credMode = loginMode === "credentials";
   const err = h("p", {class: "err", role: "alert"});
-  const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true});
-  const inpUser = credMode ? h("input", {id: "identifiant", type: "text", autocomplete: "username", required: true}) : null;
+  const inp = h("input", {id: "jeton", type: "password", autocomplete: "current-password", required: true, ...SAISIE_EXACTE});
+  const inpUser = credMode ? h("input", {id: "identifiant", type: "text", autocomplete: "username", required: true, ...SAISIE_EXACTE}) : null;
+  const voir = afficherSecret("voir-jeton", credMode ? "Afficher le mot de passe" : "Afficher le jeton", [inp]);
   const cbSouvenir = h("input", {type: "checkbox", id: "souvenir"});
   const fields = credMode
     ? [h("label", {for: "identifiant"}, "Identifiant"), inpUser, h("label", {for: "jeton"}, "Mot de passe"), inp]
@@ -100,13 +110,13 @@ function connexion(main, loginMode, info) {
     h("p", {class: "lead"}, credMode ? "Ce pilote est privé : saisissez vos identifiants." : "Ce pilote est privé : saisissez le jeton d'accès."),
     h("form", {id: "form-connexion", on: {submit: async (ev) => {
       ev.preventDefault();
-      const jeton = inp.value; inp.value = "";
-      const identifiant = credMode ? inpUser.value : undefined;
+      const jeton = inp.value; inp.value = ""; voir.masquer(); err.textContent = "";
+      const identifiant = credMode ? inpUser.value.trim() : undefined;
       const body = Object.assign(credMode ? {identifiant, jeton} : {jeton}, {souvenir: cbSouvenir.checked});
       const r = await post("/api/connexion", body);   // « se souvenir » = cookie de session longue (HttpOnly), jamais le mot de passe
       if (r.ok) route();
       else { err.textContent = (r.data && r.data.erreur) || "échec de connexion"; }
-    }}}, ...fields,
+    }}}, ...fields, voir.ligne,
     h("label", {class: "check u-souvenir", for: "souvenir"}, cbSouvenir, "Se souvenir sur cet appareil (30 jours)"),
     h("p", {class: "u-mt12"}, h("button", {type: "submit"}, "Entrer")), err)));
   (inpUser || inp).focus();
@@ -117,13 +127,14 @@ function compte(root, loginMode) {
   root.append(...intro("Votre accès", "Changer le mot de passe.", "Toutes les sessions seront fermées, sur tous vos appareils. Vous vous reconnecterez avec le nouveau."));
   if (loginMode !== "credentials") { root.append(h("p", {class: "note"}, "Ce pilote utilise un jeton : il se change sur le serveur.")); return; }
   const err = h("p", {class: "err", role: "alert", id: "erreur-passe"});
-  const champ = (id, auto, min) => h("input", {id, type: "password", autocomplete: auto, required: true, maxlength: "200", minlength: min});
+  const champ = (id, auto, min) => h("input", {id, type: "password", autocomplete: auto, required: true, maxlength: "200", minlength: min, ...SAISIE_EXACTE});
   const actuel = champ("passe-actuel", "current-password"), nouveau = champ("passe-nouveau", "new-password", "12"), confirme = champ("passe-confirme", "new-password", "12");
+  const voir = afficherSecret("voir-passe", "Afficher les mots de passe", [actuel, nouveau, confirme]);
   const btn = h("button", {type: "submit"}, "Changer le mot de passe");
   root.append(h("form", {id: "form-passe", class: "panel reveal", on: {submit: async (ev) => {
       ev.preventDefault(); if (btn.disabled) return; err.textContent = "";
       if (nouveau.value !== confirme.value) { err.textContent = "Les deux nouveaux mots de passe sont différents."; confirme.focus(); return; }
-      btn.disabled = true;
+      btn.disabled = true; voir.masquer();
       const r = await post("/api/mot-de-passe", {actuel: actuel.value, nouveau: nouveau.value});
       btn.disabled = false;
       if (r.status === 401) return route();
@@ -134,7 +145,7 @@ function compte(root, loginMode) {
     }}},
     h("label", {for: "passe-actuel"}, "Mot de passe actuel"), actuel,
     h("label", {for: "passe-nouveau"}, "Nouveau mot de passe (12 caractères minimum)"), nouveau,
-    h("label", {for: "passe-confirme"}, "Confirmer le nouveau mot de passe"), confirme,
+    h("label", {for: "passe-confirme"}, "Confirmer le nouveau mot de passe"), confirme, voir.ligne,
     h("p", {class: "u-mt12"}, btn), err));
   actuel.focus();
 }

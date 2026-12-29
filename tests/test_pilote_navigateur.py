@@ -114,8 +114,26 @@ class Navigateur(unittest.TestCase):
             pg.click("#form-connexion button")
         pg.wait_for_selector("#form-connexion")
         self.assertFalse(pg.is_visible("#lien-compte"))
-        connecter("ancien-passe")
+        for champ in ("#identifiant", "#jeton"):                      # clavier de téléphone : ni majuscule ni correction
+            self.assertEqual([pg.get_attribute(champ, a) for a in ("autocapitalize", "autocorrect", "spellcheck")], ["none", "off", "false"])
+        self.assertEqual(pg.get_attribute("#jeton", "type"), "password")
+        pg.fill("#jeton", "visible")
+        pg.check("#voir-jeton")
+        self.assertEqual(pg.get_attribute("#jeton", "type"), "text")
+        if os.environ.get("ZAKIOS_CAPTURE"):
+            pg.fill("#identifiant", "zaki")
+            pg.screenshot(path=os.environ["ZAKIOS_CAPTURE"] + ".connexion.png", full_page=True)
+        connecter("faux")
+        pg.wait_for_selector("#form-connexion .err:not(:empty)")
+        self.assertEqual((pg.get_attribute("#jeton", "type"), pg.is_checked("#voir-jeton")), ("password", False))   # recaché à l'envoi
+        self.assertEqual(pg.input_value("#identifiant"), "zaki")
+        pg.fill("#identifiant", " zaki ")                             # espace ajouté par le clavier
+        pg.fill("#jeton", "ancien-passe")
+        pg.click("#form-connexion button")
         pg.click("#lien-compte")
+        pg.check("#voir-passe")
+        self.assertEqual([pg.get_attribute(c, "type") for c in ("#passe-actuel", "#passe-nouveau", "#passe-confirme")], ["text"] * 3)
+        pg.uncheck("#voir-passe")
         pg.fill("#passe-actuel", "ancien-passe")
         pg.fill("#passe-nouveau", "nouveau-passe-solide")
         pg.fill("#passe-confirme", "autre-passe-solide")
