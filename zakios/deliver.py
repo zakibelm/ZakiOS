@@ -26,8 +26,8 @@ BEGIN = "=== DEBUT DU PLAN ZAKIOS ==="
 END = "=== FIN DU PLAN ZAKIOS ==="
 _PATH_LINE = re.compile(r"^Chemin proposé\s*:\s*`?(docs/plans/[^`\s]+)`?\s*$", re.M)
 MAX_BYTES = 1024 * 1024
-_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.md$")
-_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.md\Z")
+_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 
 class DeliveryError(ActivationError):

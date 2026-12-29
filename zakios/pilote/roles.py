@@ -2,10 +2,38 @@
 
 Les invites sont celles des campagnes C1–C4 (scripts/essai_coordination.py) : le comportement mesuré est le même."""
 import json
+import os
+import re
 import subprocess
 
 from .. import deliver, outils
 from ..mission import plan_fingerprint
+
+
+# Verrou de la plateforme : Read/Glob/Grep refusés hors du projet (sinon l'agent peut lire /proc, ~/.claude, d'autres missions).
+VERSION_MIN = (2, 1, 257)      # première version de Claude Code qui connaît ce réglage ; une version antérieure l'ignorerait
+REGLAGES = json.dumps({"permissions": {"blockReadsOutsideWorkingDirectories": True}})
+# Seules ces variables sont transmises à `claude` : jamais ZAKIOS_* (jeton du pilote) ni le reste de l'environnement du serveur.
+_ENV_NOMS = {"PATH", "HOME", "USER", "LANG", "TZ", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
+             "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"}
+_ENV_PREFIXES = ("LC_", "ANTHROPIC_", "CLAUDE_")
+
+
+def environnement_agent(env=None):
+    env = os.environ if env is None else env
+    return {k: v for k, v in env.items() if k in _ENV_NOMS or k.startswith(_ENV_PREFIXES)}
+
+
+def verifier_version(claude_bin):
+    """Refuse de démarrer en mode réel si la version ne garantit pas le verrou de lecture."""
+    try:
+        out = subprocess.run([claude_bin, "--version"], capture_output=True, text=True, timeout=30, env=environnement_agent()).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit("Claude Code introuvable ou inutilisable : %s" % exc)
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
+    if not m or tuple(map(int, m.groups())) < VERSION_MIN:
+        raise SystemExit("Claude Code >= %s requis (blocage des lectures hors projet) ; trouvé : %s"
+                         % (".".join(map(str, VERSION_MIN)), out.strip()[:60] or "inconnu"))
 
 
 def listing(items):
@@ -37,8 +65,9 @@ class ClaudeRoles(_Base):
         self.last_audit = {"demandes": {}, "interdits": []}
         cmd = [self.claude_bin, "-p", "--model", self.model, "--output-format", "stream-json", "--verbose",
                "--allowedTools=Read,Glob,Grep", "--disallowedTools=Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch",   # 2e verrou, en plus des outils du rôle ;
-               "--agent", role, prompt]                                                                               # forme « = » : l'option accepte une liste et avalerait le prompt
-        proc = subprocess.run(cmd, cwd=self.cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=self.call_timeout)
+               "--settings", REGLAGES, "--agent", role, prompt]                                                                               # forme « = » : l'option accepte une liste et avalerait le prompt
+        proc = subprocess.run(cmd, cwd=self.cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=self.call_timeout,
+                              env=environnement_agent())
         events = outils.parse_events(proc.stdout)
         tools = next((e.get("tools", []) for e in events if e.get("type") == "system" and e.get("subtype") == "init"), [])
         result = next((e for e in reversed(events) if e.get("type") == "result"), {})
